@@ -283,8 +283,9 @@ public:
     std::map<std::pair<TStroke *, TStroke *>, StrokesIntersection *>::iterator
         it = m_intersections.find(std::make_pair(strokea, strokeb));
     if (it != m_intersections.end()) return it->second;
-    StrokesIntersection *si =
-        new StrokesIntersection(strokea, strokeb, intersection);
+    // Use the cached point sets: passing the strokes would sample them again.
+    StrokesIntersection *si = new StrokesIntersection(
+        *getPointSet(strokea), *getPointSet(strokeb), intersection);
     m_intersections[std::make_pair(strokea, strokeb)] = si;
     m_intersections[std::make_pair(strokeb, strokea)] = si->swapped();
     return si;
