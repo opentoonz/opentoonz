@@ -910,49 +910,60 @@ void TVectorImage::Imp::eraseIntersection(int index) {
 //-----------------------------------------------------------------------------
 
 static void findNearestIntersection(VIList<Intersection> &interList) {
+  // Each branch is linked to the nearest of the following branches on the same
+  // stroke: list the branches of each stroke, in the order of interList, to
+  // search only those.
+  struct Branch {
+    Intersection *m_intersection;
+    IntersectedStroke *m_stroke;
+  };
+  std::unordered_map<int, std::vector<Branch>> strokeBranches;
+  std::vector<std::pair<std::vector<Branch> *, int>> branches;
+
   Intersection *p1;
   IntersectedStroke *p2;
 
-  for (p1 = interList.first(); p1; p1 = p1->next()) {
+  for (p1 = interList.first(); p1; p1 = p1->next())
     for (p2 = p1->m_strokeList.first(); p2; p2 = p2->next()) {
-      if (p2->m_nextIntersection)  // already set
-        continue;
+      std::vector<Branch> &list = strokeBranches[p2->m_edge.m_index];
+      branches.emplace_back(&list, (int)list.size());
+      list.push_back({p1, p2});
+    }
 
-      int versus      = (p2->m_gettingOut) ? 1 : -1;
-      double minDelta = (std::numeric_limits<double>::max)();
-      Intersection *pp1, *p1Res;
-      IntersectedStroke *pp2, *p2Res;
+  for (const auto &branch : branches) {
+    const std::vector<Branch> &list = *branch.first;
+    p1                              = list[branch.second].m_intersection;
+    p2                              = list[branch.second].m_stroke;
+    if (p2->m_nextIntersection)  // already set
+      continue;
 
-      for (pp1 = p1; pp1; pp1 = pp1->next()) {
-        if (pp1 == p1)
-          pp2 = p2, pp2 = pp2->next();
-        else
-          pp2 = pp1->m_strokeList.first();
+    int versus      = (p2->m_gettingOut) ? 1 : -1;
+    double minDelta = (std::numeric_limits<double>::max)();
+    Intersection *p1Res;
+    IntersectedStroke *p2Res;
 
-        for (; pp2; pp2 = pp2->next()) {
-          if (pp2->m_edge.m_index == p2->m_edge.m_index &&
-              pp2->m_gettingOut == !p2->m_gettingOut) {
-            double delta = versus * (pp2->m_edge.m_w0 - p2->m_edge.m_w0);
+    for (int i = branch.second + 1; i < (int)list.size(); ++i) {
+      IntersectedStroke *pp2 = list[i].m_stroke;
+      if (pp2->m_gettingOut == !p2->m_gettingOut) {
+        double delta = versus * (pp2->m_edge.m_w0 - p2->m_edge.m_w0);
 
-            if (delta > 0 && delta < minDelta) {
-              p1Res    = pp1;
-              p2Res    = pp2;
-              minDelta = delta;
-            }
-          }
+        if (delta > 0 && delta < minDelta) {
+          p1Res    = list[i].m_intersection;
+          p2Res    = pp2;
+          minDelta = delta;
         }
       }
+    }
 
-      if (minDelta != (std::numeric_limits<double>::max)()) {
-        p2Res->m_nextIntersection = p1;
-        p2Res->m_nextStroke       = p2;
-        p2Res->m_edge.m_w1        = p2->m_edge.m_w0;
-        p2->m_nextIntersection    = p1Res;
-        p2->m_nextStroke          = p2Res;
-        p2->m_edge.m_w1           = p2Res->m_edge.m_w0;
-        p1->m_numInter++;
-        p1Res->m_numInter++;
-      }
+    if (minDelta != (std::numeric_limits<double>::max)()) {
+      p2Res->m_nextIntersection = p1;
+      p2Res->m_nextStroke       = p2;
+      p2Res->m_edge.m_w1        = p2->m_edge.m_w0;
+      p2->m_nextIntersection    = p1Res;
+      p2->m_nextStroke          = p2Res;
+      p2->m_edge.m_w1           = p2Res->m_edge.m_w0;
+      p1->m_numInter++;
+      p1Res->m_numInter++;
     }
   }
 }
