@@ -3028,9 +3028,16 @@ TRegion *TVectorImage::findRegion(const TRegion &region) const {
 //------------------------------------------------------------
 
 void TVectorImage::Imp::addRegion(TRegion *region) {
+  // A region contains another only if its bbox does: most regions fail that
+  // test, which is much cheaper than comparing their groups.
+  TRectD bbox      = region->getBBox();
+  TGroupId groupId = getGroupId(region, m_strokes);
+
   for (std::vector<TRegion *>::iterator it = m_regions.begin();
        it != m_regions.end(); ++it) {
-    if (getGroupId(region, m_strokes) != getGroupId(*it, m_strokes)) continue;
+    TRectD itBBox = (*it)->getBBox();
+    if (!bbox.contains(itBBox) && !itBBox.contains(bbox)) continue;
+    if (groupId != getGroupId(*it, m_strokes)) continue;
 
     if (region->contains(**it)) {
       // region->addSubregion(*it);
