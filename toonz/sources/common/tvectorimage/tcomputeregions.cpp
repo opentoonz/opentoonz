@@ -623,6 +623,9 @@ UINT TVectorImage::Imp::getFillData(std::unique_ptr<IntersectionBranch[]> &v) {
   IntersectedStroke *p2;
   UINT currInt = 0;
   vector<UINT> branchesBefore(m_intersectionData->m_intList.size() + 1);
+  // The positions of the intersections in the list, not to search it for each
+  // branch.
+  std::unordered_map<const Intersection *, UINT> intersectionPos;
 
   branchesBefore[0] = 0;
   UINT count = 0, size = 0;
@@ -630,6 +633,7 @@ UINT TVectorImage::Imp::getFillData(std::unique_ptr<IntersectionBranch[]> &v) {
   p1 = m_intersectionData->m_intList.first();
 
   for (; p1; p1 = p1->next(), currInt++) {
+    intersectionPos[p1] = currInt;
     UINT strokeListSize = p1->m_strokeList.size();
     size += strokeListSize;
     branchesBefore[currInt + 1] = branchesBefore[currInt] + strokeListSize;
@@ -651,8 +655,10 @@ UINT TVectorImage::Imp::getFillData(std::unique_ptr<IntersectionBranch[]> &v) {
       if (!p2->m_nextIntersection)
         b.m_nextBranch = count;
       else {
-        UINT distInt =
-            m_intersectionData->m_intList.getPosOf(p2->m_nextIntersection);
+        auto pos     = intersectionPos.find(p2->m_nextIntersection);
+        UINT distInt = pos != intersectionPos.end()
+                           ? pos->second
+                           : m_intersectionData->m_intList.size();
         UINT distBranch =
             p2->m_nextIntersection->m_strokeList.getPosOf(p2->m_nextStroke);
 
@@ -768,6 +774,9 @@ for (UINT ii=0; ii<branchCount; ii++)
 
   UINT size = v[branchCount - 1].m_currInter + 1;
   vector<UINT> branchesBefore(size);
+  // The intersections in the order of intList, not to search it for each
+  // branch.
+  vector<Intersection *> intersections;
 
   UINT i = 0;
   for (; i < branchCount; i++) {
@@ -783,6 +792,7 @@ for (UINT ii=0; ii<branchCount; ii++)
 
       currInt = new Intersection();
       intList.pushBack(currInt);
+      intersections.push_back(currInt);
     }
 
     currBranch = new IntersectedStroke();
@@ -809,7 +819,9 @@ for (UINT ii=0; ii<branchCount; ii++)
     if (b.m_nextBranch < i) {
       Intersection *p1;
       IntersectedStroke *p2;
-      p1 = intList.getElemAt(v[b.m_nextBranch].m_currInter);
+      UINT nextInter = v[b.m_nextBranch].m_currInter;
+      p1 = nextInter < intersections.size() ? intersections[nextInter]
+                                            : intList.getElemAt(nextInter);
 
       assert(b.m_nextBranch - branchesBefore[v[b.m_nextBranch].m_currInter] >=
              0);
