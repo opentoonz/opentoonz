@@ -999,6 +999,13 @@ list<TEdge*>::const_iterator it1;
 #endif
   double totLength;
   if (isStrokeChanged) totLength = newList.front()->m_s->getLength();
+
+  // The extents of the old edges, as fractions of their stroke's length, are
+  // computed once instead of for every new edge: when many strokes change
+  // that takes most of the time.
+  std::vector<std::pair<double, double>> oldExtents(oldList.size());
+  std::vector<bool> hasOldExtent(oldList.size(), false);
+
   for (it = newList.begin(); it != newList.end(); ++it) {
     int newStyle = -1;  // ErrorStyle;
 // unused variable
@@ -1032,7 +1039,7 @@ list<TEdge*>::const_iterator it1;
     }
 
     std::list<TEdge *>::const_iterator it1 = oldList.begin();
-    for (; it1 != oldList.end(); ++it1) {
+    for (int k = 0; it1 != oldList.end(); ++it1, ++k) {
 // unused variable
 #if 0
       TEdge*e = *it1;
@@ -1041,18 +1048,18 @@ list<TEdge*>::const_iterator it1;
           (reversed && (*it1)->m_w0 < (*it1)->m_w1) ||
           (!reversed && (*it1)->m_w0 > (*it1)->m_w1))
         continue;
-      double _l0, _l1;
-      if (isStrokeChanged) {
-        double totLength1 = (*it1)->m_s->getLength();
-
-        _l0 = (*it1)->m_s->getLength(std::min((*it1)->m_w0, (*it1)->m_w1)) /
-              totLength1;
-        _l1 = (*it1)->m_s->getLength(std::max((*it1)->m_w0, (*it1)->m_w1)) /
-              totLength1;
-      } else {
-        _l0 = std::min((*it1)->m_w0, (*it1)->m_w1);
-        _l1 = std::max((*it1)->m_w0, (*it1)->m_w1);
+      if (!hasOldExtent[k]) {
+        double w0 = std::min((*it1)->m_w0, (*it1)->m_w1);
+        double w1 = std::max((*it1)->m_w0, (*it1)->m_w1);
+        if (isStrokeChanged) {
+          double totLength1 = (*it1)->m_s->getLength();
+          oldExtents[k]     = {(*it1)->m_s->getLength(w0) / totLength1,
+                               (*it1)->m_s->getLength(w1) / totLength1};
+        } else
+          oldExtents[k] = {w0, w1};
+        hasOldExtent[k] = true;
       }
+      double _l0 = oldExtents[k].first, _l1 = oldExtents[k].second;
       double delta = std::min(l1, _l1) - std::max(l0, _l0);
       if (delta > deltaMax) {
         deltaMax = delta;
