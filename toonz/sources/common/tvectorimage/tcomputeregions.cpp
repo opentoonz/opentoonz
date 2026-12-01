@@ -59,8 +59,14 @@ void parallelFor(int count, const Job &job) {
       }
   };
 
+  // If a thread can't be started, those already running and this one do all
+  // the work: none must be left unjoined.
   std::vector<std::thread> threads;
-  for (int t = 1; t < threadCount; t++) threads.emplace_back(work, t);
+  try {
+    threads.reserve(threadCount - 1);
+    for (int t = 1; t < threadCount; t++) threads.emplace_back(work, t);
+  } catch (...) {
+  }
   work(0);
   for (std::thread &thread : threads) thread.join();
   if (error) std::rethrow_exception(error);
