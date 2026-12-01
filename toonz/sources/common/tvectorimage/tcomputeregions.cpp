@@ -3057,6 +3057,8 @@ return true;
   for (p1 = intList.first(); p1; p1 = p1->next())
     for (p2 = p1->m_strokeList.first(); p2; p2 = p2->next()) p2->m_edge.m_r = 0;
 
+  std::vector<TRectD> regionBBoxes;  // those of m_regions
+
   for (p1 = intList.first(); p1; p1 = p1->next()) {
     // Controlla che il punto in questione non sia isolato
     if (p1->m_numInter == 0) continue;
@@ -3076,7 +3078,7 @@ return true;
         if (isValidArea(*region)) {
           added++;
 
-          addRegion(region);
+          addRegion(region, regionBBoxes);
 
           // Lega ogni ramo della regione alla regione di appartenenza
           for (UINT i = 0; i < region->getEdgeCount(); i++) {
@@ -3220,40 +3222,50 @@ TRegion *TVectorImage::findRegion(const TRegion &region) const {
 
 //------------------------------------------------------------
 
-void TVectorImage::Imp::addRegion(TRegion *region) {
+void TVectorImage::Imp::addRegion(TRegion *region,
+                                  std::vector<TRectD> &bboxes) {
+  assert(bboxes.size() == m_regions.size());
+
   // A region contains another only if its bbox does: most regions fail that
-  // test, which is much cheaper than comparing their groups.
+  // test, which is much cheaper than comparing their groups. Reading the
+  // bboxes from an array of their own is faster still.
   TRectD bbox      = region->getBBox();
   TGroupId groupId = getGroupId(region, m_strokes);
+  int count        = (int)m_regions.size();
 
-  for (std::vector<TRegion *>::iterator it = m_regions.begin();
-       it != m_regions.end(); ++it) {
-    TRectD itBBox = (*it)->getBBox();
-    if (!bbox.contains(itBBox) && !itBBox.contains(bbox)) continue;
-    if (groupId != getGroupId(*it, m_strokes)) continue;
+  for (int i = 0; i < count; ++i) {
+    const TRectD &iBBox = bboxes[i];
+    if (!bbox.contains(iBBox) && !iBBox.contains(bbox)) continue;
+    TRegion *r = m_regions[i];
+    if (groupId != getGroupId(r, m_strokes)) continue;
 
-    if (region->contains(**it)) {
-      // region->addSubregion(*it);
-      region->addSubregion(*it);
-      it = m_regions.erase(it);
-      while (it != m_regions.end()) {
-        if (region->contains(**it)) {
-          region->addSubregion(*it);
-          // region->addSubregion(*it);
-          it = m_regions.erase(it);
-        } else
-          it++;
+    if (region->contains(*r)) {
+      // The region takes this one and the following it contains as
+      // subregions, and moves to the end.
+      region->addSubregion(r);
+      int kept = i;
+      for (int j = i + 1; j < count; ++j) {
+        if (bbox.contains(bboxes[j]) && region->contains(*m_regions[j]))
+          region->addSubregion(m_regions[j]);
+        else {
+          m_regions[kept] = m_regions[j];
+          bboxes[kept]    = bboxes[j];
+          ++kept;
+        }
       }
+      m_regions.resize(kept);
+      bboxes.resize(kept);
 
       m_regions.push_back(region);
+      bboxes.push_back(bbox);
       return;
-    } else if ((*it)->contains(*region)) {
-      (*it)->addSubregion(region);
-      //(*it)->addSubregion(region);
+    } else if (r->contains(*region)) {
+      r->addSubregion(region);
       return;
     }
   }
   m_regions.push_back(region);
+  bboxes.push_back(bbox);
 }
 
 //-----------------------------------------------------------------------------

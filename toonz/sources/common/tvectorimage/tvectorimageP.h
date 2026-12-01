@@ -193,7 +193,9 @@ public:
                         bool isRegion2) const;
   void rearrangeMultiGroup();
   void reindexGroups(Imp &img);
-  void addRegion(TRegion *region);
+  //! Adds a region to m_regions, or to the subregions of one of them.
+  //! \b bboxes holds the bboxes of m_regions.
+  void addRegion(TRegion *region, std::vector<TRectD> &bboxes);
   void regroupGhosts(std::vector<int> &changedStrokes);
   bool inCurrentGroup(int strokeIndex) const;
   bool canMoveStrokes(int strokeIndex, int count, int moveBefore) const;
