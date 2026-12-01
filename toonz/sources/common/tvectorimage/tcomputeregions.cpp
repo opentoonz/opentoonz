@@ -193,7 +193,8 @@ class IntersectionGrid {
       return hash(c.first) * 31 + hash(c.second);
     }
   };
-  static constexpr double CellSize = 4 * TConsts::epsilon;
+  // Not a constexpr: TConsts::epsilon isn't one.
+  static double cellSize() { return 4 * TConsts::epsilon; }
 
   // The intersections of each cell, with their order in the list.
   std::unordered_map<std::pair<long long, long long>,
@@ -203,7 +204,7 @@ class IntersectionGrid {
   bool m_valid = true;
 
   static bool cellOf(const TPointD &p, std::pair<long long, long long> &c) {
-    double x = std::floor(p.x / CellSize), y = std::floor(p.y / CellSize);
+    double x = std::floor(p.x / cellSize()), y = std::floor(p.y / cellSize());
     if (!(std::abs(x) < 1e15 && std::abs(y) < 1e15)) return false;
     c = std::make_pair((long long)x, (long long)y);
     return true;
