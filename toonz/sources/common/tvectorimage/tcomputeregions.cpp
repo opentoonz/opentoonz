@@ -820,41 +820,49 @@ void TVectorImage::Imp::eraseDeadIntersections() {
 
 //-----------------------------------------------------------------------------
 
+bool TVectorImage::Imp::eraseBranchesOn(Intersection *p1, int index,
+                                        vector<int> *toBeDeleted,
+                                        TStroke *&deleteIt) {
+  bool removeAutocloses = false;
+
+  IntersectedStroke *p2 = p1->m_strokeList.first();
+
+  while (p2) {
+    IntersectedStroke &is = *p2;
+
+    if (is.m_edge.m_index == index) {
+      if (is.m_edge.m_index >= 0)
+        // if (!is.m_autoclose && (is.m_edge.m_w0==1 || is.m_edge.m_w0==0))
+        removeAutocloses = true;
+      else
+        deleteIt = is.m_edge.m_s;
+      p2 = eraseBranch(p1, p2);
+    } else
+      p2 = p2->next();
+    // checkInterList(interList);
+  }
+  if (removeAutocloses)  // se ho tolto una stroke dall'inter corrente, tolgo
+                         // tutti le stroke di autclose che partono da qui
+  {
+    assert(toBeDeleted);
+    for (p2 = p1->m_strokeList.first(); p2; p2 = p2->next())
+      if (p2->m_edge.m_index < 0 &&
+          (p2->m_edge.m_w0 == 1 || p2->m_edge.m_w0 == 0))
+        toBeDeleted->push_back(p2->m_edge.m_index);
+  }
+
+  return p1->m_strokeList.empty();
+}
+
+//-----------------------------------------------------------------------------
+
 void TVectorImage::Imp::doEraseIntersection(int index,
                                             vector<int> *toBeDeleted) {
   Intersection *p1  = m_intersectionData->m_intList.first();
   TStroke *deleteIt = 0;
 
   while (p1) {
-    bool removeAutocloses = false;
-
-    IntersectedStroke *p2 = p1->m_strokeList.first();
-
-    while (p2) {
-      IntersectedStroke &is = *p2;
-
-      if (is.m_edge.m_index == index) {
-        if (is.m_edge.m_index >= 0)
-          // if (!is.m_autoclose && (is.m_edge.m_w0==1 || is.m_edge.m_w0==0))
-          removeAutocloses = true;
-        else
-          deleteIt = is.m_edge.m_s;
-        p2         = eraseBranch(p1, p2);
-      } else
-        p2 = p2->next();
-      // checkInterList(interList);
-    }
-    if (removeAutocloses)  // se ho tolto una stroke dall'inter corrente, tolgo
-                           // tutti le stroke di autclose che partono da qui
-    {
-      assert(toBeDeleted);
-      for (p2 = p1->m_strokeList.first(); p2; p2 = p2->next())
-        if (p2->m_edge.m_index < 0 &&
-            (p2->m_edge.m_w0 == 1 || p2->m_edge.m_w0 == 0))
-          toBeDeleted->push_back(p2->m_edge.m_index);
-    }
-
-    if (p1->m_strokeList.empty())
+    if (eraseBranchesOn(p1, index, toBeDeleted, deleteIt))
       p1 = m_intersectionData->m_intList.erase(p1);
     else
       p1 = p1->next();
@@ -863,6 +871,58 @@ void TVectorImage::Imp::doEraseIntersection(int index,
   if (deleteIt) {
 	  m_intersectionData->m_autocloseMap.erase(index);
 	  delete deleteIt;
+  }
+}
+
+//-----------------------------------------------------------------------------
+
+void TVectorImage::Imp::eraseIntersections(const vector<int> &indexes) {
+  if (indexes.empty()) return;
+
+  // Erasing each stroke searches the whole list for its branches: the
+  // intersections having a branch on each stroke are listed first, in the
+  // order of the list, and only those are searched, in the same order.
+  VIList<Intersection> &intList = m_intersectionData->m_intList;
+  std::unordered_map<int, vector<Intersection *>> onStroke;
+  for (Intersection *p = intList.first(); p;) {
+    if (p->m_strokeList.empty()) {  // as the first search would do
+      p = intList.erase(p);
+      continue;
+    }
+    for (IntersectedStroke *b = p->m_strokeList.first(); b; b = b->next()) {
+      vector<Intersection *> &list = onStroke[b->m_edge.m_index];
+      if (list.empty() || list.back() != p) list.push_back(p);
+    }
+    p = p->next();
+  }
+
+  std::unordered_set<const Intersection *> erased;
+  auto doErase = [&](int index, vector<int> *toBeDeleted) {
+    TStroke *deleteIt = 0;
+    auto it           = onStroke.find(index);
+    if (it != onStroke.end())
+      for (Intersection *p1 : it->second)
+        if (!erased.count(p1) &&
+            eraseBranchesOn(p1, index, toBeDeleted, deleteIt)) {
+          erased.insert(p1);
+          intList.erase(p1);
+        }
+
+    if (deleteIt) {
+      m_intersectionData->m_autocloseMap.erase(index);
+      delete deleteIt;
+    }
+  };
+
+  for (int index : indexes) {  // as eraseIntersection() does
+    vector<int> autocloseStrokes;
+    doErase(index, &autocloseStrokes);
+
+    for (UINT i = 0; i < autocloseStrokes.size(); i++) {
+      doErase(autocloseStrokes[i], 0);
+      assert(autocloseStrokes[i] < 0);
+      m_intersectionData->m_autocloseMap.erase(autocloseStrokes[i]);
+    }
   }
 }
 

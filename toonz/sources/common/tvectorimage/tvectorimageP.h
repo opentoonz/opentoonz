@@ -161,6 +161,12 @@ public:
   void cloneRegions(TVectorImage::Imp &out, bool doComputeRegions = true);
 
   void eraseIntersection(int index);
+  //! Same as eraseIntersection() for each index in turn.
+  void eraseIntersections(const std::vector<int> &indexes);
+  //! Erases the branches of \b p1 on stroke \b index, as
+  //! doEraseIntersection() does; returns whether \b p1 has none left.
+  bool eraseBranchesOn(Intersection *p1, int index,
+                       std::vector<int> *toBeDeleted, TStroke *&deleteIt);
   UINT getFillData(std::unique_ptr<TVectorImage::IntersectionBranch[]> &v);
   void setFillData(std::unique_ptr<TVectorImage::IntersectionBranch[]> const &v,
                    UINT branchCount, bool doComputeRegions = true);

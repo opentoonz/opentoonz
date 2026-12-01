@@ -1207,11 +1207,10 @@ void TVectorImage::Imp::notifyChangedStrokes(
     s->m_edgeList.clear();
   }
 
-  for (i = 0; i < (int)strokeIndexArray.size(); i++) {
-    eraseIntersection(strokeIndexArray[i]);
-    if (!m_notIntersectingStrokes)
+  eraseIntersections(strokeIndexArray);
+  if (!m_notIntersectingStrokes)
+    for (i = 0; i < (int)strokeIndexArray.size(); i++)
       m_strokes[strokeIndexArray[i]]->m_isNewForFill = true;
-  }
 
   computeRegions();  // m_imp->m_strokes, m_imp->m_regions);
 
