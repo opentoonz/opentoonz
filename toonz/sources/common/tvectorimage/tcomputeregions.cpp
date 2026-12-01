@@ -109,7 +109,7 @@ void parallelFor(int count, double work, const Job &job) {
         std::lock_guard<std::mutex> lock(helpers->m_mutex);
         if (--helpers->m_running == 0) helpers->m_finished.notify_all();
       });
-      bool started = false;
+      bool started   = false;
       try {
         started = pool->tryStart(task);
       } catch (...) {  // the pool may have kept the task: leave it
