@@ -84,12 +84,15 @@ void parallelFor(int count, double work, const Job &job) {
       }
   };
 
-  // The state shared with the pool's tasks, which may outlive this call by
-  // the time they take to return once done.
+  // The state shared with the pool's tasks, which may outlive this call.
+  // A task accepted by the pool may run late or never (Qt only logs a failure
+  // to start its thread), so this call waits only for the tasks that began
+  // before it was done: the others then return without touching its state.
   struct Helpers {
     std::mutex m_mutex;
     std::condition_variable m_finished;
     int m_running = 0;
+    bool m_done   = false;
   };
   auto helpers = std::make_shared<Helpers>();
 
@@ -97,23 +100,23 @@ void parallelFor(int count, double work, const Job &job) {
   try {
     for (int t = 1; t < parallelThreadCount(count); t++) {
       PoolTask *task = new PoolTask([&doJobs, helpers, t] {
+        {
+          std::lock_guard<std::mutex> lock(helpers->m_mutex);
+          if (helpers->m_done) return;
+          ++helpers->m_running;
+        }
         doJobs(t);
         std::lock_guard<std::mutex> lock(helpers->m_mutex);
         if (--helpers->m_running == 0) helpers->m_finished.notify_all();
       });
-      {
-        std::lock_guard<std::mutex> lock(helpers->m_mutex);
-        ++helpers->m_running;
-      }
       bool started = false;
       try {
         started = pool->tryStart(task);
-      } catch (...) {
+      } catch (...) {  // the pool may have kept the task: leave it
+        break;
       }
       if (!started) {  // no idle thread: the pool doesn't keep the task
         delete task;
-        std::lock_guard<std::mutex> lock(helpers->m_mutex);
-        --helpers->m_running;
         break;
       }
     }
@@ -122,6 +125,7 @@ void parallelFor(int count, double work, const Job &job) {
 
   doJobs(0);
   std::unique_lock<std::mutex> lock(helpers->m_mutex);
+  helpers->m_done = true;
   helpers->m_finished.wait(lock, [&] { return helpers->m_running == 0; });
   if (error) std::rethrow_exception(error);
 }
