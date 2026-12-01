@@ -20,7 +20,43 @@
 #include "tcurveutil.h"
 
 #include <algorithm>
+#include <atomic>
+#include <exception>
+#include <thread>
 #include <unordered_map>
+
+namespace {
+
+//! Calls job(k) for each k in [0, count), on all cores. The calls must be
+//! independent. The first exception thrown is rethrown once all are done.
+template <class Job>
+void parallelFor(int count, const Job &job) {
+  int threadCount = std::min<int>(
+      count, std::max<unsigned>(1, std::thread::hardware_concurrency()));
+  if (threadCount <= 1) {
+    for (int k = 0; k < count; k++) job(k);
+    return;
+  }
+
+  std::atomic<int> next(0);
+  std::exception_ptr error;
+  std::atomic_flag errorSet = ATOMIC_FLAG_INIT;
+  auto work                 = [&] {
+    for (int k; (k = next++) < count;) try {
+        job(k);
+      } catch (...) {
+        if (!errorSet.test_and_set()) error = std::current_exception();
+      }
+  };
+
+  std::vector<std::thread> threads;
+  for (int t = 1; t < threadCount; t++) threads.emplace_back(work);
+  work();
+  for (std::thread &thread : threads) thread.join();
+  if (error) std::rethrow_exception(error);
+}
+
+}  // namespace
 
 #if !defined(TNZ_LITTLE_ENDIAN)
 TNZ_LITTLE_ENDIAN undefined !!
@@ -2293,6 +2329,9 @@ void TVectorImage::Imp::findIntersections() {
 
   map<pair<int, int>, vector<DoublePair>> intersectionMap;
 
+  // Intersecting the pairs of strokes takes most of the time: it is done on
+  // all cores, then the intersections are added in the order of the pairs.
+  vector<pair<int, int>> strokePairs;
   for (i = 0; i < strokeSize; i++) {
     TStroke *s1 = strokeArray[i]->m_s;
     if (strokeArray[i]->m_isPoint) continue;
@@ -2307,31 +2346,43 @@ void TVectorImage::Imp::findIntersections() {
         continue;
       if (strokeArray[i]->m_groupId != strokeArray[j]->m_groupId) continue;
 
-      vector<DoublePair> parIntersections;
-      if (s1->getBBox().overlaps(s2->getBBox())) {
-        UINT size = intData.m_intList.size();
+      if (s1->getBBox().overlaps(s2->getBBox()))
+        strokePairs.push_back(pair<int, int>(i, j));
+    }
+  }
 
-        if (intersect(s1, s2, parIntersections, false)) {
-          // if (i==0 && j==1) parIntersections.erase(parIntersections.begin());
-          intersectionMap[pair<int, int>(i, j)] = parIntersections;
-          addIntersections(intData, strokeArray, i, j, parIntersections,
-                           strokeSize, isVectorized);
-        } else
-          intersectionMap[pair<int, int>(i, j)] = vector<DoublePair>();
+  vector<vector<DoublePair>> pairIntersections(strokePairs.size());
+  vector<int> pairIntersectionCounts(strokePairs.size());
+  parallelFor((int)strokePairs.size(), [&](int k) {
+    pairIntersectionCounts[k] = intersect(
+        strokeArray[strokePairs[k].first]->m_s,
+        strokeArray[strokePairs[k].second]->m_s, pairIntersections[k], false);
+  });
 
-        if (!strokeArray[i]->m_isNewForFill &&
-            size != intData.m_intList.size() &&
-            !strokeArray[i]->m_edgeList.empty())  // aggiunte nuove intersezioni
-        {
-          intData.m_intersectedStrokeArray.push_back(IntersectedStrokeEdges(i));
-          list<TEdge *> &_list =
-              intData.m_intersectedStrokeArray.back().m_edgeList;
-          list<TEdge *>::const_iterator it;
-          for (it = strokeArray[i]->m_edgeList.begin();
-               it != strokeArray[i]->m_edgeList.end(); ++it)
-            _list.push_back(new TEdge(**it, false));
-        }
-      }
+  for (int k = 0; k < (int)strokePairs.size(); k++) {
+    i = strokePairs[k].first;
+    j = strokePairs[k].second;
+
+    vector<DoublePair> &parIntersections = pairIntersections[k];
+    UINT size                            = intData.m_intList.size();
+
+    if (pairIntersectionCounts[k]) {
+      // if (i==0 && j==1) parIntersections.erase(parIntersections.begin());
+      intersectionMap[pair<int, int>(i, j)] = parIntersections;
+      addIntersections(intData, strokeArray, i, j, parIntersections, strokeSize,
+                       isVectorized);
+    } else
+      intersectionMap[pair<int, int>(i, j)] = vector<DoublePair>();
+
+    if (!strokeArray[i]->m_isNewForFill && size != intData.m_intList.size() &&
+        !strokeArray[i]->m_edgeList.empty())  // aggiunte nuove intersezioni
+    {
+      intData.m_intersectedStrokeArray.push_back(IntersectedStrokeEdges(i));
+      list<TEdge *> &_list = intData.m_intersectedStrokeArray.back().m_edgeList;
+      list<TEdge *>::const_iterator it;
+      for (it = strokeArray[i]->m_edgeList.begin();
+           it != strokeArray[i]->m_edgeList.end(); ++it)
+        _list.push_back(new TEdge(**it, false));
     }
   }
 
