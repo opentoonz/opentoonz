@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <exception>
 #include <thread>
 #include <unordered_map>
@@ -173,6 +174,72 @@ public:
   }
 };
 
+//! The intersections of a list in a grid of cells larger than the distance
+//! under which TPointD::operator== finds two points equal, to find the first
+//! intersection equal to a point without testing them all.
+class IntersectionGrid {
+  struct CellHash {
+    size_t operator()(const std::pair<long long, long long> &c) const {
+      std::hash<long long> hash;
+      return hash(c.first) * 31 + hash(c.second);
+    }
+  };
+  static constexpr double CellSize = 4 * TConsts::epsilon;
+
+  // The intersections of each cell, with their order in the list.
+  std::unordered_map<std::pair<long long, long long>,
+                     vector<std::pair<int, Intersection *>>, CellHash>
+      m_cells;
+  int m_count  = 0;
+  bool m_valid = true;
+
+  static bool cellOf(const TPointD &p, std::pair<long long, long long> &c) {
+    double x = std::floor(p.x / CellSize), y = std::floor(p.y / CellSize);
+    if (!(std::abs(x) < 1e15 && std::abs(y) < 1e15)) return false;
+    c = std::make_pair((long long)x, (long long)y);
+    return true;
+  }
+
+public:
+  //! Adds an intersection after those already added.
+  void add(Intersection *p) {
+    std::pair<long long, long long> c;
+    if (!cellOf(p->m_intersection, c))
+      m_valid = false;  // unusable: find() can't see this intersection
+    else
+      m_cells[c].emplace_back(m_count, p);
+    ++m_count;
+  }
+
+  //! False if some intersections couldn't be placed in the grid.
+  bool isValid() const { return m_valid; }
+
+  //! The first intersection added equal to \b p, or 0. If \b p can't be
+  //! placed in the grid, \b found is set false.
+  Intersection *find(const TPointD &p, bool &found) const {
+    std::pair<long long, long long> c;
+    found = cellOf(p, c);
+    if (!found) return 0;
+
+    std::pair<int, Intersection *> first(m_count, 0);
+    for (long long x = c.first - 1; x <= c.first + 1; x++)
+      for (long long y = c.second - 1; y <= c.second + 1; y++) {
+        auto it = m_cells.find(std::make_pair(x, y));
+        if (it == m_cells.end()) continue;
+        for (const auto &entry : it->second)
+          if (entry.first < first.first && entry.second->m_intersection == p)
+            first = entry;
+      }
+    return first.second;
+  }
+
+  void clear() {
+    m_cells.clear();
+    m_count = 0;
+    m_valid = true;
+  }
+};
+
 class IntersectionData {
 public:
   UINT maxAutocloseId;
@@ -180,7 +247,12 @@ public:
   map<int, VIStroke *> m_autocloseMap;
   vector<IntersectedStrokeEdges> m_intersectedStrokeArray;
 
-  IntersectionData() : maxAutocloseId(1), m_intList() {}
+  //! While findIntersections() runs, the first intersection of m_intList at
+  //! each point, not to search the list for every intersection added.
+  bool m_indexed;
+  IntersectionGrid m_intersectionGrid;
+
+  IntersectionData() : maxAutocloseId(1), m_intList(), m_indexed(false) {}
 
   ~IntersectionData();
 };
@@ -2261,23 +2333,35 @@ void addIntersection(IntersectionData &intData, const vector<VIStroke *> &s,
 
   point = s[ii]->m_s->getPoint(intersection.first);
 
-  for (p = intData.m_intList.first(); p; p = p->next())
-    if (p->m_intersection == point ||
-        (isVectorized &&
-         areAlmostEqual(
-             p->m_intersection, point,
-             1e-2)))  // devono essere rigorosamente uguali, altrimenti
-    // il calcolo dell'ordine dei rami con le tangenti sballa
-    {
+  bool found = false;
+  if (intData.m_indexed && !isVectorized &&
+      intData.m_intersectionGrid.isValid()) {
+    p = intData.m_intersectionGrid.find(point, found);
+    if (p) {
       addBranches(intData, *p, s, ii, jj, intersection, strokeSize);
       return;
     }
+  }
+  if (!found)
+    for (p = intData.m_intList.first(); p; p = p->next())
+      if (p->m_intersection == point ||
+          (isVectorized &&
+           areAlmostEqual(
+               p->m_intersection, point,
+               1e-2)))  // devono essere rigorosamente uguali, altrimenti
+      // il calcolo dell'ordine dei rami con le tangenti sballa
+      {
+        addBranches(intData, *p, s, ii, jj, intersection, strokeSize);
+        return;
+      }
 
   intData.m_intList.pushBack(new Intersection);
 
   if (!makeIntersection(intData, s, ii, jj, intersection, strokeSize,
                         *intData.m_intList.last()))
     intData.m_intList.erase(intData.m_intList.last());
+  else if (intData.m_indexed)
+    intData.m_intersectionGrid.add(intData.m_intList.last());
 }
 
 //-----------------------------------------------------------------------------
@@ -2290,6 +2374,21 @@ void TVectorImage::Imp::findIntersections() {
   bool isVectorized = (m_autocloseTolerance < 0);
 
   assert(intData.m_intersectedStrokeArray.empty());
+
+  // Index the intersections by point while adding them.
+  struct Index {
+    IntersectionData &m_data;
+    Index(IntersectionData &data) : m_data(data) {
+      for (Intersection *p = data.m_intList.first(); p; p = p->next())
+        data.m_intersectionGrid.add(p);
+      data.m_indexed = true;
+    }
+    ~Index() {
+      m_data.m_indexed = false;
+      m_data.m_intersectionGrid.clear();
+    }
+  } index(intData);
+
 #define AUTOCLOSE_ATTIVO
 #ifdef AUTOCLOSE_ATTIVO
   intData.maxAutocloseId++;
