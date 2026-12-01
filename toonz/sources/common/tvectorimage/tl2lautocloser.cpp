@@ -112,8 +112,7 @@ struct StrokePoint {
 struct StrokePointSet {
   TStroke *stroke;
   std::vector<StrokePoint> points;
-  StrokePointSet(TStroke *stroke_ = 0) : stroke(stroke_) {
-    const double inc = VectorCloseValue;
+  StrokePointSet(TStroke *stroke_, double inc) : stroke(stroke_) {
     if (stroke_) {
       double length = stroke->getLength();
       double s      = 0;
@@ -339,6 +338,8 @@ public:
 class TL2LAutocloser::Imp {
 public:
   double m_maxDist2;
+  double m_sampleStep;  //!< VectorCloseValue, read once: TEnv is not
+                        //!< thread-safe
   std::map<TStroke *, StrokePointSet *> m_strokes;
   std::map<std::pair<TStroke *, TStroke *>, StrokesIntersection *>
       m_intersections;
@@ -349,13 +350,14 @@ public:
 
   Imp()
       : m_maxDist2(50 * 50)
+      , m_sampleStep(VectorCloseValue)
       , m_lastStrokePair((StrokePointSet *)0, (StrokePointSet *)0) {}
   ~Imp();
 
   StrokePointSet *getPointSet(TStroke *stroke) {
     std::map<TStroke *, StrokePointSet *>::iterator it = m_strokes.find(stroke);
     if (it != m_strokes.end()) return it->second;
-    StrokePointSet *ps = new StrokePointSet(stroke);
+    StrokePointSet *ps = new StrokePointSet(stroke, m_sampleStep);
     m_strokes[stroke]  = ps;
     return ps;
   }

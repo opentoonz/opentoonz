@@ -23,36 +23,45 @@
 #include <atomic>
 #include <cmath>
 #include <exception>
+#include <memory>
 #include <thread>
 #include <unordered_map>
 
 namespace {
 
-//! Calls job(k) for each k in [0, count), on all cores. The calls must be
-//! independent. The first exception thrown is rethrown once all are done.
+//! The number of threads parallelFor() uses for \b count calls.
+int parallelThreadCount(int count) {
+  return std::max(
+      1, std::min<int>(count, std::max<unsigned>(
+                                  1, std::thread::hardware_concurrency())));
+}
+
+//! Calls job(k, thread) for each k in [0, count), on all cores; thread is in
+//! [0, parallelThreadCount(count)) and no two calls run at once on the same
+//! one. The calls must be otherwise independent. The first exception thrown is
+//! rethrown once all are done.
 template <class Job>
 void parallelFor(int count, const Job &job) {
-  int threadCount = std::min<int>(
-      count, std::max<unsigned>(1, std::thread::hardware_concurrency()));
+  int threadCount = parallelThreadCount(count);
   if (threadCount <= 1) {
-    for (int k = 0; k < count; k++) job(k);
+    for (int k = 0; k < count; k++) job(k, 0);
     return;
   }
 
   std::atomic<int> next(0);
   std::exception_ptr error;
   std::atomic_flag errorSet = ATOMIC_FLAG_INIT;
-  auto work                 = [&] {
+  auto work                 = [&](int thread) {
     for (int k; (k = next++) < count;) try {
-        job(k);
+        job(k, thread);
       } catch (...) {
         if (!errorSet.test_and_set()) error = std::current_exception();
       }
   };
 
   std::vector<std::thread> threads;
-  for (int t = 1; t < threadCount; t++) threads.emplace_back(work);
-  work();
+  for (int t = 1; t < threadCount; t++) threads.emplace_back(work, t);
+  work(0);
   for (std::thread &thread : threads) thread.join();
   if (error) std::rethrow_exception(error);
 }
@@ -2023,20 +2032,6 @@ void getClosingPoints(const TRectD &rect, double fac, const TVectorImageP &vi,
 
 //-------------------------------------------------------------------------------------------------------
 
-static void autoclose(double factor, vector<VIStroke *> &s, int ii, int jj,
-                      IntersectionData &IntData, int strokeSize,
-                      TL2LAutocloser &l2lautocloser,
-                      vector<DoublePair> *intersections, bool isVectorized) {
-  vector<std::pair<double, double>> segments;
-  getClosingSegments(l2lautocloser, 0, factor, s[ii]->m_s, s[jj]->m_s,
-                     intersections, segments);
-
-  for (UINT i = 0; i < segments.size(); i++)
-    addAutocloseIntersection(IntData, s, ii, jj, segments[i].first,
-                             segments[i].second, strokeSize, isVectorized);
-}
-
-//------------------------------------------------------------------------------------------------------
 #ifdef LEVO
 void autoclose(double factor, vector<VIStroke *> &s, int ii, int jj,
                IntersectionData &IntData, int strokeSize) {
@@ -2452,7 +2447,7 @@ void TVectorImage::Imp::findIntersections() {
 
   vector<vector<DoublePair>> pairIntersections(strokePairs.size());
   vector<int> pairIntersectionCounts(strokePairs.size());
-  parallelFor((int)strokePairs.size(), [&](int k) {
+  parallelFor((int)strokePairs.size(), [&](int k, int) {
     pairIntersectionCounts[k] = intersect(
         strokeArray[strokePairs[k].first]->m_s,
         strokeArray[strokePairs[k].second]->m_s, pairIntersections[k], false);
@@ -2486,7 +2481,13 @@ void TVectorImage::Imp::findIntersections() {
   }
 
 #ifdef AUTOCLOSE_ATTIVO
-  TL2LAutocloser l2lautocloser;
+  // Searching the gaps to close between pairs of strokes is done on all cores
+  // too, then the autoclose segments are added in the order of the pairs.
+  struct AutoclosePair {
+    int m_i, m_j;
+    vector<DoublePair> *m_intersections;
+  };
+  vector<AutoclosePair> autoclosePairs;
 
   for (i = 0; i < strokeSize; i++) {
     TStroke *s1 = strokeArray[i]->m_s;
@@ -2510,16 +2511,35 @@ void TVectorImage::Imp::findIntersections() {
               s2->getBBox().enlarge(enlarge2))) {
         map<pair<int, int>, vector<DoublePair>>::iterator it =
             intersectionMap.find(pair<int, int>(i, j));
-        if (it == intersectionMap.end())
-          autoclose(m_autocloseTolerance, strokeArray, i, j, intData,
-                    strokeSize, l2lautocloser, 0, isVectorized);
-        else
-          autoclose(m_autocloseTolerance, strokeArray, i, j, intData,
-                    strokeSize, l2lautocloser, &(it->second), isVectorized);
+        autoclosePairs.push_back(
+            {i, j, it == intersectionMap.end() ? 0 : &it->second});
+        // The strokes' caches are filled here, not by several threads at once.
+        s1->getLength();
+        s2->getLength();
       }
     }
-    strokeArray[i]->m_isNewForFill = false;
   }
+
+  vector<std::unique_ptr<TL2LAutocloser>> autoclosers(
+      parallelThreadCount((int)autoclosePairs.size()));
+  for (auto &autocloser : autoclosers) autocloser.reset(new TL2LAutocloser);
+  vector<vector<std::pair<double, double>>> closingSegments(
+      autoclosePairs.size());
+  parallelFor((int)autoclosePairs.size(), [&](int k, int thread) {
+    const AutoclosePair &p = autoclosePairs[k];
+    getClosingSegments(*autoclosers[thread], 0, m_autocloseTolerance,
+                       strokeArray[p.m_i]->m_s, strokeArray[p.m_j]->m_s,
+                       p.m_intersections, closingSegments[k]);
+  });
+
+  for (int k = 0; k < (int)autoclosePairs.size(); k++)
+    for (const auto &segment : closingSegments[k])
+      addAutocloseIntersection(intData, strokeArray, autoclosePairs[k].m_i,
+                               autoclosePairs[k].m_j, segment.first,
+                               segment.second, strokeSize, isVectorized);
+
+  for (i = 0; i < strokeSize; i++)
+    if (!strokeArray[i]->m_isPoint) strokeArray[i]->m_isNewForFill = false;
 #endif
 
   for (i = 0; i < strokeSize; i++) {
