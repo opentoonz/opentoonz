@@ -19,31 +19,56 @@
 
 #include "tcurveutil.h"
 
+#include <QRunnable>
+#include <QThread>
+#include <QThreadPool>
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <exception>
+#include <functional>
 #include <memory>
-#include <thread>
+#include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace {
 
-//! The number of threads parallelFor() uses for \b count calls.
+//! Estimated work, in pairs of quadratic chunks to compare, under which a loop
+//! runs on the calling thread only: handing out less to other threads costs
+//! more than it saves.
+const double MinParallelWork = 20000;
+
+//! The number of threads parallelFor() uses at most for \b count calls.
 int parallelThreadCount(int count) {
-  return std::max(
-      1, std::min<int>(count, std::max<unsigned>(
-                                  1, std::thread::hardware_concurrency())));
+  return std::max(1, std::min(count, QThread::idealThreadCount()));
 }
 
-//! Calls job(k, thread) for each k in [0, count), on all cores; thread is in
-//! [0, parallelThreadCount(count)) and no two calls run at once on the same
-//! one. The calls must be otherwise independent. The first exception thrown is
-//! rethrown once all are done.
+//! A task of the global thread pool running a function.
+class PoolTask final : public QRunnable {
+  std::function<void()> m_function;
+
+public:
+  PoolTask(std::function<void()> function) : m_function(std::move(function)) {
+    setAutoDelete(true);
+  }
+  void run() override { m_function(); }
+};
+
+//! Calls job(k, thread) for each k in [0, count). If \b work is at least
+//! MinParallelWork, the calls are shared between the calling thread and the
+//! idle threads of the global QThreadPool, taking the next k as they finish
+//! one. The pool's threads persist, and its busy ones are not waited for, so
+//! that loops running at once on different threads never use more threads
+//! than the pool has.
+//! thread is in [0, parallelThreadCount(count)) and no two calls run at once
+//! with the same one. The calls must be otherwise independent. The first
+//! exception thrown is rethrown once all are done.
 template <class Job>
-void parallelFor(int count, const Job &job) {
-  int threadCount = parallelThreadCount(count);
-  if (threadCount <= 1) {
+void parallelFor(int count, double work, const Job &job) {
+  if (work < MinParallelWork) {
     for (int k = 0; k < count; k++) job(k, 0);
     return;
   }
@@ -51,7 +76,7 @@ void parallelFor(int count, const Job &job) {
   std::atomic<int> next(0);
   std::exception_ptr error;
   std::atomic_flag errorSet = ATOMIC_FLAG_INIT;
-  auto work                 = [&](int thread) {
+  auto doJobs               = [&](int thread) {
     for (int k; (k = next++) < count;) try {
         job(k, thread);
       } catch (...) {
@@ -59,16 +84,45 @@ void parallelFor(int count, const Job &job) {
       }
   };
 
-  // If a thread can't be started, those already running and this one do all
-  // the work: none must be left unjoined.
-  std::vector<std::thread> threads;
+  // The state shared with the pool's tasks, which may outlive this call by
+  // the time they take to return once done.
+  struct Helpers {
+    std::mutex m_mutex;
+    std::condition_variable m_finished;
+    int m_running = 0;
+  };
+  auto helpers = std::make_shared<Helpers>();
+
+  QThreadPool *pool = QThreadPool::globalInstance();
   try {
-    threads.reserve(threadCount - 1);
-    for (int t = 1; t < threadCount; t++) threads.emplace_back(work, t);
-  } catch (...) {
+    for (int t = 1; t < parallelThreadCount(count); t++) {
+      PoolTask *task = new PoolTask([&doJobs, helpers, t] {
+        doJobs(t);
+        std::lock_guard<std::mutex> lock(helpers->m_mutex);
+        if (--helpers->m_running == 0) helpers->m_finished.notify_all();
+      });
+      {
+        std::lock_guard<std::mutex> lock(helpers->m_mutex);
+        ++helpers->m_running;
+      }
+      bool started = false;
+      try {
+        started = pool->tryStart(task);
+      } catch (...) {
+      }
+      if (!started) {  // no idle thread: the pool doesn't keep the task
+        delete task;
+        std::lock_guard<std::mutex> lock(helpers->m_mutex);
+        --helpers->m_running;
+        break;
+      }
+    }
+  } catch (...) {  // the threads started so far and this one do all the work
   }
-  work(0);
-  for (std::thread &thread : threads) thread.join();
+
+  doJobs(0);
+  std::unique_lock<std::mutex> lock(helpers->m_mutex);
+  helpers->m_finished.wait(lock, [&] { return helpers->m_running == 0; });
   if (error) std::rethrow_exception(error);
 }
 
@@ -2430,31 +2484,40 @@ void TVectorImage::Imp::findIntersections() {
 
   map<pair<int, int>, vector<DoublePair>> intersectionMap;
 
+  // Only the pairs of strokes of which at least one is new are compared:
+  // visits them in the order of (i, j), i <= j, without going through the
+  // others, which are most of them when few strokes changed.
+  vector<int> newStrokes;
+  for (i = 0; i < strokeSize; i++)
+    if (strokeArray[i]->m_isNewForFill) newStrokes.push_back(i);
+  auto forEachNewPair = [&](auto &&visit) {
+    for (int i = 0; i < strokeSize; i++)
+      if (strokeArray[i]->m_isNewForFill)
+        for (int j = i; j < strokeSize; j++) visit(i, j);
+      else
+        for (auto j = std::lower_bound(newStrokes.begin(), newStrokes.end(), i);
+             j != newStrokes.end(); ++j)
+          visit(i, *j);
+  };
+
   // Intersecting the pairs of strokes takes most of the time: it is done on
   // all cores, then the intersections are added in the order of the pairs.
   vector<pair<int, int>> strokePairs;
-  for (i = 0; i < strokeSize; i++) {
-    TStroke *s1 = strokeArray[i]->m_s;
-    if (strokeArray[i]->m_isPoint) continue;
-    for (j = i; j < strokeSize /*&& (strokeArray[i]->getBBox().x1>=
-                                  strokeArray[j]->getBBox().x0)*/
-         ;
-         j++) {
-      TStroke *s2 = strokeArray[j]->m_s;
+  double strokePairsWork = 0;  // in pairs of chunks
+  forEachNewPair([&](int i, int j) {
+    TStroke *s1 = strokeArray[i]->m_s, *s2 = strokeArray[j]->m_s;
+    if (strokeArray[i]->m_isPoint || strokeArray[j]->m_isPoint) return;
+    if (strokeArray[i]->m_groupId != strokeArray[j]->m_groupId) return;
 
-      if (strokeArray[j]->m_isPoint ||
-          !(strokeArray[i]->m_isNewForFill || strokeArray[j]->m_isNewForFill))
-        continue;
-      if (strokeArray[i]->m_groupId != strokeArray[j]->m_groupId) continue;
-
-      if (s1->getBBox().overlaps(s2->getBBox()))
-        strokePairs.push_back(pair<int, int>(i, j));
+    if (s1->getBBox().overlaps(s2->getBBox())) {
+      strokePairs.push_back(pair<int, int>(i, j));
+      strokePairsWork += (double)s1->getChunkCount() * s2->getChunkCount();
     }
-  }
+  });
 
   vector<vector<DoublePair>> pairIntersections(strokePairs.size());
   vector<int> pairIntersectionCounts(strokePairs.size());
-  parallelFor((int)strokePairs.size(), [&](int k, int) {
+  parallelFor((int)strokePairs.size(), strokePairsWork, [&](int k, int) {
     pairIntersectionCounts[k] = intersect(
         strokeArray[strokePairs[k].first]->m_s,
         strokeArray[strokePairs[k].second]->m_s, pairIntersections[k], false);
@@ -2495,49 +2558,45 @@ void TVectorImage::Imp::findIntersections() {
     vector<DoublePair> *m_intersections;
   };
   vector<AutoclosePair> autoclosePairs;
+  double autoclosePairsWork = 0;  // in pairs of chunks
 
-  for (i = 0; i < strokeSize; i++) {
-    TStroke *s1 = strokeArray[i]->m_s;
-    if (strokeArray[i]->m_isPoint) continue;
-    for (j = i; j < strokeSize; j++) {
-      if (strokeArray[i]->m_groupId != strokeArray[j]->m_groupId) continue;
+  forEachNewPair([&](int i, int j) {
+    TStroke *s1 = strokeArray[i]->m_s, *s2 = strokeArray[j]->m_s;
+    if (strokeArray[i]->m_isPoint || strokeArray[j]->m_isPoint) return;
+    if (strokeArray[i]->m_groupId != strokeArray[j]->m_groupId) return;
 
-      TStroke *s2 = strokeArray[j]->m_s;
-      if (strokeArray[j]->m_isPoint) continue;
-      if (!(strokeArray[i]->m_isNewForFill || strokeArray[j]->m_isNewForFill))
-        continue;
+    double enlarge1 = (m_autocloseTolerance + 0.7) *
+                      (s1->getMaxThickness() > 0 ? s1->getMaxThickness() : 2.5);
+    double enlarge2 = (m_autocloseTolerance + 0.7) *
+                      (s2->getMaxThickness() > 0 ? s2->getMaxThickness() : 2.5);
 
-      double enlarge1 =
-          (m_autocloseTolerance + 0.7) *
-          (s1->getMaxThickness() > 0 ? s1->getMaxThickness() : 2.5);
-      double enlarge2 =
-          (m_autocloseTolerance + 0.7) *
-          (s2->getMaxThickness() > 0 ? s2->getMaxThickness() : 2.5);
-
-      if (s1->getBBox().enlarge(enlarge1).overlaps(
-              s2->getBBox().enlarge(enlarge2))) {
-        map<pair<int, int>, vector<DoublePair>>::iterator it =
-            intersectionMap.find(pair<int, int>(i, j));
-        autoclosePairs.push_back(
-            {i, j, it == intersectionMap.end() ? 0 : &it->second});
-        // The strokes' caches are filled here, not by several threads at once.
-        s1->getLength();
-        s2->getLength();
-      }
+    if (s1->getBBox().enlarge(enlarge1).overlaps(
+            s2->getBBox().enlarge(enlarge2))) {
+      map<pair<int, int>, vector<DoublePair>>::iterator it =
+          intersectionMap.find(pair<int, int>(i, j));
+      autoclosePairs.push_back(
+          {i, j, it == intersectionMap.end() ? 0 : &it->second});
+      autoclosePairsWork += (double)s1->getChunkCount() * s2->getChunkCount();
+      // The strokes' caches are filled here, not by several threads at once.
+      s1->getLength();
+      s2->getLength();
     }
-  }
+  });
 
   vector<std::unique_ptr<TL2LAutocloser>> autoclosers(
-      parallelThreadCount((int)autoclosePairs.size()));
+      autoclosePairsWork < MinParallelWork
+          ? 1
+          : parallelThreadCount((int)autoclosePairs.size()));
   for (auto &autocloser : autoclosers) autocloser.reset(new TL2LAutocloser);
   vector<vector<std::pair<double, double>>> closingSegments(
       autoclosePairs.size());
-  parallelFor((int)autoclosePairs.size(), [&](int k, int thread) {
-    const AutoclosePair &p = autoclosePairs[k];
-    getClosingSegments(*autoclosers[thread], 0, m_autocloseTolerance,
-                       strokeArray[p.m_i]->m_s, strokeArray[p.m_j]->m_s,
-                       p.m_intersections, closingSegments[k]);
-  });
+  parallelFor(
+      (int)autoclosePairs.size(), autoclosePairsWork, [&](int k, int thread) {
+        const AutoclosePair &p = autoclosePairs[k];
+        getClosingSegments(*autoclosers[thread], 0, m_autocloseTolerance,
+                           strokeArray[p.m_i]->m_s, strokeArray[p.m_j]->m_s,
+                           p.m_intersections, closingSegments[k]);
+      });
 
   for (int k = 0; k < (int)autoclosePairs.size(); k++)
     for (const auto &segment : closingSegments[k])
@@ -2560,32 +2619,37 @@ void TVectorImage::Imp::findIntersections() {
 
   // si devono cercare le intersezioni con i segmenti aggiunti per l'autoclose
 
-  for (i = strokeSize; i < (int)strokeArray.size(); ++i) {
-    TStroke *s1 = strokeArray[i]->m_s;
+  // Each segment is compared with the strokes on all cores, then the
+  // intersections are added in the same order as before.
+  int strokeCount  = (int)strokeArray.size();
+  int segmentCount = strokeCount - strokeSize;
+  for (i = strokeSize; i < strokeCount; ++i)
+    strokeArray[i]->m_s->getBBox();  // fills the cache on this thread
+  vector<vector<std::pair<int, vector<DoublePair>>>> segmentIntersections(
+      segmentCount);
+  parallelFor(
+      segmentCount, (double)segmentCount * strokeCount, [&](int k, int) {
+        int i       = strokeSize + k;
+        TStroke *s1 = strokeArray[i]->m_s;
+        auto test   = [&](int j) {
+          vector<DoublePair> parIntersections;
+          if (intersect(s1, strokeArray[j]->m_s, parIntersections, true))
+            segmentIntersections[k].emplace_back(j,
+                                                   std::move(parIntersections));
+        };
+        for (int j = i + 1; j < strokeCount;
+             ++j)  // intersezione segmento-segmento
+          if (strokeArray[i]->m_groupId == strokeArray[j]->m_groupId) test(j);
+        for (int j = 0; j < strokeSize; ++j)  // segmento-curva
+          if (!strokeArray[j]->m_isPoint &&
+              strokeArray[i]->m_groupId == strokeArray[j]->m_groupId)
+            test(j);
+      });
 
-    for (j = i + 1; j < (int)strokeArray.size();
-         ++j)  // intersezione segmento-segmento
-    {
-      if (strokeArray[i]->m_groupId != strokeArray[j]->m_groupId) continue;
-
-      TStroke *s2 = strokeArray[j]->m_s;
-      vector<DoublePair> parIntersections;
-      if (intersect(s1, s2, parIntersections, true))
-        addIntersections(intData, strokeArray, i, j, parIntersections,
-                         strokeSize, isVectorized);
-    }
-    for (j = 0; j < strokeSize; ++j)  // intersezione segmento-curva
-    {
-      if (strokeArray[j]->m_isPoint) continue;
-      if (strokeArray[i]->m_groupId != strokeArray[j]->m_groupId) continue;
-
-      TStroke *s2 = strokeArray[j]->m_s;
-      vector<DoublePair> parIntersections;
-      if (intersect(s1, s2, parIntersections, true))
-        addIntersections(intData, strokeArray, i, j, parIntersections,
-                         strokeSize, isVectorized);
-    }
-  }
+  for (int k = 0; k < segmentCount; ++k)
+    for (auto &found : segmentIntersections[k])
+      addIntersections(intData, strokeArray, strokeSize + k, found.first,
+                       found.second, strokeSize, isVectorized);
 }
 
 // la struttura delle intersezioni viene poi visitata per trovare
