@@ -243,37 +243,46 @@ public:
   }
 };
 
+typedef std::pair<long long, long long> GridCell;
+
+struct GridCellHash {
+  size_t operator()(const GridCell &c) const {
+    std::hash<long long> hash;
+    return hash(c.first) * 31 + hash(c.second);
+  }
+};
+
+//! The cell of size \b cellSize containing \b p, false if p is too far or
+//! not finite to have one.
+bool gridCellOf(const TPointD &p, double cellSize, GridCell &c) {
+  double x = std::floor(p.x / cellSize), y = std::floor(p.y / cellSize);
+  if (!(std::abs(x) < 1e15 && std::abs(y) < 1e15)) return false;
+  c = GridCell((long long)x, (long long)y);
+  return true;
+}
+
 //! The intersections of a list in a grid of cells larger than the distance
 //! under which TPointD::operator== finds two points equal, to find the first
 //! intersection equal to a point without testing them all.
 class IntersectionGrid {
-  struct CellHash {
-    size_t operator()(const std::pair<long long, long long> &c) const {
-      std::hash<long long> hash;
-      return hash(c.first) * 31 + hash(c.second);
-    }
-  };
   // Not a constexpr: TConsts::epsilon isn't one.
   static double cellSize() { return 4 * TConsts::epsilon; }
 
   // The intersections of each cell, with their order in the list.
-  std::unordered_map<std::pair<long long, long long>,
-                     vector<std::pair<int, Intersection *>>, CellHash>
+  std::unordered_map<GridCell, vector<std::pair<int, Intersection *>>,
+                     GridCellHash>
       m_cells;
   int m_count  = 0;
   bool m_valid = true;
 
-  static bool cellOf(const TPointD &p, std::pair<long long, long long> &c) {
-    double x = std::floor(p.x / cellSize()), y = std::floor(p.y / cellSize());
-    if (!(std::abs(x) < 1e15 && std::abs(y) < 1e15)) return false;
-    c = std::make_pair((long long)x, (long long)y);
-    return true;
+  static bool cellOf(const TPointD &p, GridCell &c) {
+    return gridCellOf(p, cellSize(), c);
   }
 
 public:
   //! Adds an intersection after those already added.
   void add(Intersection *p) {
-    std::pair<long long, long long> c;
+    GridCell c;
     if (!cellOf(p->m_intersection, c))
       m_valid = false;  // unusable: find() can't see this intersection
     else
@@ -287,7 +296,7 @@ public:
   //! The first intersection added equal to \b p, or 0. If \b p can't be
   //! placed in the grid, \b found is set false.
   Intersection *find(const TPointD &p, bool &found) const {
-    std::pair<long long, long long> c;
+    GridCell c;
     found = cellOf(p, c);
     if (!found) return 0;
 
@@ -310,6 +319,51 @@ public:
   }
 };
 
+//! The strokes made of a single chunk, in a grid by the start of the chunk,
+//! to find those with ends near two points without testing all strokes.
+class SegmentGrid {
+  // Cells larger than the distance under which ends are considered near.
+  static double cellSize() { return 0.04; }
+
+  std::unordered_map<GridCell, vector<const TStroke *>, GridCellHash> m_cells;
+  bool m_valid = true;
+
+public:
+  void add(const TStroke *stroke) {
+    if (stroke->getChunkCount() != 1) return;
+    GridCell c;
+    if (gridCellOf(stroke->getChunk(0)->getP0(), cellSize(), c))
+      m_cells[c].push_back(stroke);
+    else
+      m_valid = false;  // unusable: findNear() couldn't see this stroke
+  }
+
+  //! Whether \b isNear is true for one of the strokes starting within 0.02
+  //! of \b p0 or \b p1. \b found is set false if the grid can't tell.
+  template <class Pred>
+  bool findNear(const TPointD &p0, const TPointD &p1, const Pred &isNear,
+                bool &found) const {
+    GridCell c0, c1;
+    found = m_valid && gridCellOf(p0, cellSize(), c0) &&
+            gridCellOf(p1, cellSize(), c1);
+    if (!found) return false;
+    for (const GridCell &c : {c0, c1})
+      for (long long x = c.first - 1; x <= c.first + 1; x++)
+        for (long long y = c.second - 1; y <= c.second + 1; y++) {
+          auto it = m_cells.find(GridCell(x, y));
+          if (it == m_cells.end()) continue;
+          for (const TStroke *stroke : it->second)
+            if (isNear(stroke)) return true;
+        }
+    return false;
+  }
+
+  void clear() {
+    m_cells.clear();
+    m_valid = true;
+  }
+};
+
 class IntersectionData {
 public:
   UINT maxAutocloseId;
@@ -322,7 +376,23 @@ public:
   bool m_indexed;
   IntersectionGrid m_intersectionGrid;
 
-  IntersectionData() : maxAutocloseId(1), m_intList(), m_indexed(false) {}
+  //! While findIntersections() runs, once many autoclose segments were
+  //! searched: the intersections of m_intList having a branch on each stroke
+  //! (possibly repeated), and the strokes made of a single chunk.
+  int m_autocloseSearches;
+  bool m_autocloseIndexed;
+  std::unordered_map<int, vector<Intersection *>> m_intersectionsOnStroke;
+  SegmentGrid m_segmentGrid;
+
+  IntersectionData()
+      : maxAutocloseId(1)
+      , m_intList()
+      , m_indexed(false)
+      , m_autocloseSearches(0)
+      , m_autocloseIndexed(false) {}
+
+  //! Adds \b p to m_intersectionsOnStroke, if used.
+  void indexBranches(Intersection *p);
 
   ~IntersectionData();
 };
@@ -368,6 +438,14 @@ public:
     return (IntersectedStroke *)VIListElem::next();
   };
 };
+
+//-----------------------------------------------------------------------------
+
+void IntersectionData::indexBranches(Intersection *p) {
+  if (!m_autocloseIndexed) return;
+  for (IntersectedStroke *b = p->m_strokeList.first(); b; b = b->next())
+    m_intersectionsOnStroke[b->m_edge.m_index].push_back(p);
+}
 
 //=============================================================================
 
@@ -1558,32 +1636,48 @@ static bool addAutocloseIntersection(IntersectionData &intData,
   assert(w0 >= 0.0 && w0 <= 1.0);
   assert(w1 >= 0.0 && w1 <= 1.0);
 
-  for (; rp; rp = rp->prev())  // evito di fare la connessione, se gia' ce
-                               // ne e' una simile tra le stesse due stroke
-  {
-    if (rp->m_strokeList.size() < 2) continue;
+  // Indexing costs about as much as a few searches through the whole lists.
+  if (intData.m_indexed && !intData.m_autocloseIndexed &&
+      ++intData.m_autocloseSearches > 16) {
+    intData.m_autocloseIndexed = true;
+    for (Intersection *p = intData.m_intList.first(); p; p = p->next())
+      intData.indexBranches(p);
+    for (VIStroke *vs : s) intData.m_segmentGrid.add(vs->m_s);
+  }
+
+  // evito di fare la connessione, se gia' ce ne e' una simile tra le stesse
+  // due stroke
+  auto isSimilarConnection = [&](Intersection *rp) {
+    if (rp->m_strokeList.size() < 2) return false;
     IntersectedStroke *ps = rp->m_strokeList.first();
     int s0                = ps->m_edge.m_index;
-    if (s0 < 0) continue;
+    if (s0 < 0) return false;
     double ww0 = ps->m_edge.m_w0;
     ps         = ps->next();
     if (ps->m_edge.m_index == s0 && ps->m_edge.m_w0 == ww0) {
       ps = ps->next();
-      if (!ps) continue;
+      if (!ps) return false;
     }
     int s1 = ps->m_edge.m_index;
-    if (s1 < 0) continue;
+    if (s1 < 0) return false;
     double ww1 = ps->m_edge.m_w0;
 
-    if (!((s0 == ii && s1 == jj) || (s0 == jj && s1 == ii))) continue;
+    if (!((s0 == ii && s1 == jj) || (s0 == jj && s1 == ii))) return false;
 
-    if (s0 == ii && areAlmostEqual(w0, ww0, 0.1) &&
-        areAlmostEqual(w1, ww1, 0.1))
-      return false;
-    else if (s1 == ii && areAlmostEqual(w0, ww1, 0.1) &&
-             areAlmostEqual(w1, ww0, 0.1))
-      return false;
-  }
+    return (s0 == ii && areAlmostEqual(w0, ww0, 0.1) &&
+            areAlmostEqual(w1, ww1, 0.1)) ||
+           (s1 == ii && areAlmostEqual(w0, ww1, 0.1) &&
+            areAlmostEqual(w1, ww0, 0.1));
+  };
+  if (intData.m_autocloseIndexed && ii >= 0 && ii < strokeSize) {
+    // Such an intersection has a branch on stroke ii.
+    auto it = intData.m_intersectionsOnStroke.find(ii);
+    if (it != intData.m_intersectionsOnStroke.end())
+      for (Intersection *p : it->second)
+        if (isSimilarConnection(p)) return false;
+  } else
+    for (; rp; rp = rp->prev())
+      if (isSimilarConnection(rp)) return false;
 
   vector<TPointD> v;
   v.push_back(s[ii]->m_s->getPoint(w0));
@@ -1598,27 +1692,40 @@ static bool addAutocloseIntersection(IntersectionData &intData,
   }
 
   // se gia e' stato messo questo autoclose, evito
-  for (int i = 0; i < (int)s.size(); i++)
-    if (s[i]->m_s->getChunkCount() ==
-        1)  // se ha una sola quadratica, probabilmente e' un autoclose.
-    {
-      const TThickQuadratic *q = s[i]->m_s->getChunk(0);
+  auto isSameSegment = [&](const TStroke *stroke) {
+    const TThickQuadratic *q = stroke->getChunk(0);
+    return (areAlmostEqual(q->getP0(), v[0], 1e-2) &&
+            areAlmostEqual(q->getP2(), v[1], 1e-2)) ||
+           (areAlmostEqual(q->getP0(), v[1], 1e-2) &&
+            areAlmostEqual(q->getP2(), v[0], 1e-2));
+  };
+  bool searched = false;
+  if (intData.m_autocloseIndexed &&
+      intData.m_segmentGrid.findNear(v[0], v[1], isSameSegment, searched))
+    return true;
+  if (!searched)
+    for (int i = 0; i < (int)s.size(); i++)
+      if (s[i]->m_s->getChunkCount() ==
+          1)  // se ha una sola quadratica, probabilmente e' un autoclose.
+      {
+        const TThickQuadratic *q = s[i]->m_s->getChunk(0);
 
-      if ((areAlmostEqual(q->getP0(), v[0], 1e-2) &&
-              areAlmostEqual(q->getP2(), v[1], 1e-2)) ||
-          (areAlmostEqual(q->getP0(), v[1], 1e-2) &&
-              areAlmostEqual(q->getP2(), v[0], 1e-2))) {
-        return true;
-        addIntersection(intData, s, i, ii, DoublePair(0.0, w0), strokeSize,
-                        isVectorized);
-        addIntersection(intData, s, i, jj, DoublePair(1.0, w1), strokeSize,
-                        isVectorized);
-        return true;
+        if ((areAlmostEqual(q->getP0(), v[0], 1e-2) &&
+             areAlmostEqual(q->getP2(), v[1], 1e-2)) ||
+            (areAlmostEqual(q->getP0(), v[1], 1e-2) &&
+             areAlmostEqual(q->getP2(), v[0], 1e-2))) {
+          return true;
+          addIntersection(intData, s, i, ii, DoublePair(0.0, w0), strokeSize,
+                          isVectorized);
+          addIntersection(intData, s, i, jj, DoublePair(1.0, w1), strokeSize,
+                          isVectorized);
+          return true;
+        }
       }
-    }
   assert(s[ii]->m_groupId == s[jj]->m_groupId);
 
   s.push_back(new VIStroke(new TStroke(v), s[ii]->m_groupId));
+  if (intData.m_autocloseIndexed) intData.m_segmentGrid.add(s.back()->m_s);
   addIntersection(intData, s, s.size() - 1, ii, DoublePair(0.0, w0), strokeSize,
                   isVectorized);
   addIntersection(intData, s, s.size() - 1, jj, DoublePair(1.0, w1), strokeSize,
@@ -2395,6 +2502,7 @@ void addIntersection(IntersectionData &intData, const vector<VIStroke *> &s,
     p = intData.m_intersectionGrid.find(point, found);
     if (p) {
       addBranches(intData, *p, s, ii, jj, intersection, strokeSize);
+      intData.indexBranches(p);
       return;
     }
   }
@@ -2408,6 +2516,7 @@ void addIntersection(IntersectionData &intData, const vector<VIStroke *> &s,
       // il calcolo dell'ordine dei rami con le tangenti sballa
       {
         addBranches(intData, *p, s, ii, jj, intersection, strokeSize);
+        intData.indexBranches(p);
         return;
       }
 
@@ -2416,8 +2525,10 @@ void addIntersection(IntersectionData &intData, const vector<VIStroke *> &s,
   if (!makeIntersection(intData, s, ii, jj, intersection, strokeSize,
                         *intData.m_intList.last()))
     intData.m_intList.erase(intData.m_intList.last());
-  else if (intData.m_indexed)
+  else if (intData.m_indexed) {
     intData.m_intersectionGrid.add(intData.m_intList.last());
+    intData.indexBranches(intData.m_intList.last());
+  }
 }
 
 //-----------------------------------------------------------------------------
@@ -2442,6 +2553,10 @@ void TVectorImage::Imp::findIntersections() {
     ~Index() {
       m_data.m_indexed = false;
       m_data.m_intersectionGrid.clear();
+      m_data.m_autocloseSearches = 0;
+      m_data.m_autocloseIndexed  = false;
+      m_data.m_intersectionsOnStroke.clear();
+      m_data.m_segmentGrid.clear();
     }
   } index(intData);
 
