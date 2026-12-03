@@ -294,6 +294,45 @@ void inBetweensCanRetainConnections() {
   }
 }
 
+//! A stroke from \b top to \b foot, and a base line from \b p to \b q.
+TVectorImageP stemOnBase(TPointD top, TPointD foot, TPointD p, TPointD q) {
+  TVectorImageP img = newDrawing();
+  for (std::pair<TPointD, TPointD> l :
+       {std::make_pair(top, foot), std::make_pair(p, q)}) {
+    std::vector<TThickPoint> cps = {TThickPoint(l.first, 1),
+                                    TThickPoint((l.first + l.second) * 0.5, 1),
+                                    TThickPoint(l.second, 1)};
+    TStroke *s                   = new TStroke(cps);
+    s->setStyle(Ink);
+    img->addStroke(s);
+  }
+  return img;
+}
+
+void retainedEndsSlideFromTheMiddleToTheEnd() {
+  // The stem's foot rests midway on the base in A, at the base's start in B.
+  TVectorImageP first = stemOnBase(TPointD(0, 100), TPointD(0, 0),
+                                   TPointD(-50, 0), TPointD(50, 0));
+  TVectorImageP last  = stemOnBase(TPointD(-20, 120), TPointD(-40, -10),
+                                   TPointD(-40, -10), TPointD(60, 70));
+  auto gap            = [](const TVectorImageP &img) {
+    double w, dist2;
+    img->getStroke(1)->getNearestW(img->getStroke(0)->getPoint(1), w, dist2);
+    return std::sqrt(dist2);
+  };
+  CHECK(gap(TInbetween(first, last).tween(0.5)) > 2);
+
+  TInbetween inbetween(first, last);
+  inbetween.setRetainConnections(true);
+  for (double t : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+    TVectorImageP frame = inbetween.tween(t);
+    CHECK(gap(frame) < 0.01);
+  }
+  TVectorImageP end = inbetween.tween(1.0);
+  CHECK(tdistance(end->getStroke(0)->getPoint(1),
+                  end->getStroke(1)->getPoint(0)) < 0.01);
+}
+
 //! On a key, the pair stroke is the other key's stroke at this key's count.
 void keysShowTheirPairStroke() {
   TVectorImageP a = newDrawing(), b = newDrawing();
@@ -633,6 +672,7 @@ int main(int argc, char *argv[]) {
   columnsEvaluateTweens();
   inBetweensMatchTheInbetweenCommand();
   inBetweensCanRetainConnections();
+  retainedEndsSlideFromTheMiddleToTheEnd();
   keysShowTheirPairStroke();
   tweensFollowInsertedAndRemovedCells();
   splittingATweenKeepsItsSettings();
