@@ -1666,7 +1666,10 @@ TRectD TXsheet::getBBox(int r) const {
           return voidRect;
       }
 
-      const TRectD &bbox = sl->getBBox(cell.getFrameId());
+      TImageP tweened    = ShapeTweens::getTweenedImage(xsh, r, c);
+      const TRectD &bbox = tweened
+                               ? TScale(1.0 / Stage::inch) * tweened->getBBox()
+                               : sl->getBBox(cell.getFrameId());
       if (bbox.getLx() <= 0.0 || bbox.getLy() <= 0.0) return voidRect;
 
       return columnZaff * TScale(Stage::inch, Stage::inch) * bbox;

@@ -37,6 +37,10 @@ public:
 
   virtual ~TInbetween();
 
+  //! Keeps the stroke ends that meet in both drawings meeting in between:
+  //! ends joined to ends, and ends touching the inside of other strokes.
+  void setRetainConnections(bool on);
+
   TVectorImageP tween(double t) const;
 };
 

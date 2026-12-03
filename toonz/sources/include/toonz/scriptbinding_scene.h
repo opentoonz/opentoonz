@@ -43,6 +43,14 @@ public:
   Q_INVOKABLE QScriptValue loadLevel(const QString &name,
                                      const QScriptValue &path) const;
 
+  //! Creates a shape tween over the cells holding the drawing at (row, col),
+  //! up to the following drawing.
+  Q_INVOKABLE QScriptValue createShapeTween(int row, int col);
+  Q_INVOKABLE QScriptValue removeShapeTween(int row, int col);
+  //! The generated image shown at (row, col); undefined where the cell shows
+  //! its own drawing.
+  Q_INVOKABLE QScriptValue getShapeTweenFrame(int row, int col);
+
   ToonzScene *getToonzScene() const { return m_scene; }
 };
 
