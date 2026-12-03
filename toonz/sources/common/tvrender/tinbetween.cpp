@@ -656,9 +656,9 @@ public:
 
   std::vector<StrokeTransform> m_transformation;
 
-  //! An endpoint (2 * stroke + end, end 1 is the last point) touching the
-  //! inside of another stroke in both drawings, at these fractions of its
-  //! length.
+  //! An endpoint (2 * stroke + end, end 1 is the last point) resting on another
+  //! stroke in both drawings, at these fractions of its length: in between, it
+  //! slides along that stroke from one to the other.
   struct TJoint {
     int m_endpoint, m_stroke;
     double m_firstFraction, m_lastFraction;
@@ -715,8 +715,8 @@ int findGroup(std::vector<int> &parent, int i) {
   return i;
 }
 
-//! Whether an endpoint lies inside the stroke, away from its ends, and where.
-bool touchesInside(const TStroke *stroke, const TPointD &p, double &fraction) {
+//! Whether an endpoint lies on the stroke, at an end of it or not, and where.
+bool touches(const TStroke *stroke, const TPointD &p, double &fraction) {
   double w, dist2, len = stroke->getLength();
   // The box test spares the costly nearest point search for far strokes
   if (stroke->isSelfLoop() || len <= 2 * connectionTolerance ||
@@ -724,9 +724,7 @@ bool touchesInside(const TStroke *stroke, const TPointD &p, double &fraction) {
       !stroke->getNearestW(p, w, dist2) ||
       dist2 > connectionTolerance * connectionTolerance)
     return false;
-  double s = stroke->getLength(w);
-  if (s < connectionTolerance || s > len - connectionTolerance) return false;
-  fraction = s / len;
+  fraction = std::min(std::max(stroke->getLength(w) / len, 0.0), 1.0);
   return true;
 }
 
@@ -788,15 +786,16 @@ void TInbetween::Imp::computeConnections() {
   for (std::vector<int> &group : groups)
     if (group.size() > 1) m_endpointGroups.push_back(group);
 
-  // Free endpoints touching the inside of another stroke in both drawings.
+  // Other endpoints resting on another stroke in both drawings: partway along
+  // it, or at one of its ends in one drawing only (as a T joint becoming a
+  // corner).
   for (int a = 0; a < endpoints; ++a) {
     if (!isOpen(a / 2) || groups[findGroup(parent, a)].size() != 1) continue;
     for (UINT j = 0; j < count; ++j) {
       if ((int)j == a / 2) continue;
       double f1, f2;
-      if (touchesInside(m_firstImage->getStroke(j), point(m_firstImage, a),
-                        f1) &&
-          touchesInside(m_lastImage->getStroke(j), point(m_lastImage, a), f2)) {
+      if (touches(m_firstImage->getStroke(j), point(m_firstImage, a), f1) &&
+          touches(m_lastImage->getStroke(j), point(m_lastImage, a), f2)) {
         m_tJoints.push_back({a, (int)j, f1, f2});
         break;
       }
