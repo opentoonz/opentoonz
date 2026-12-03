@@ -30,6 +30,7 @@
 #include "toonz/fxdag.h"
 #include "toonz/tcolumnfxset.h"
 #include "toonz/txshleveltypes.h"
+#include "toonz/txshlevelcolumn.h"
 #include "toonz/tcolumnhandle.h"
 
 // TnzBase includes
@@ -72,7 +73,7 @@ void CellsMover::start(int r0, int c0, int r1, int c1, int qualifiers,
   m_qualifiers = qualifiers;
   m_cells.resize(m_rowCount * m_colCount, TXshCell());
   m_oldCells.resize(m_rowCount * m_colCount, TXshCell());
-  getCells(m_cells, r0, c0);
+  getCells(m_cells, m_tweens, r0, c0);
   getColumnsData(c0, c1);
 
   if (m_qualifiers & eInsertCells && !(m_qualifiers & eOverwriteCells))
@@ -123,6 +124,13 @@ void CellsMover::getImplicitCellInfo() {
     }
 
     m_implicitCellInfo.append(cellInfo);
+
+    TXshLevelColumn *levelColumn = column->getLevelColumn();
+    std::vector<TShapeTween> tweens;
+    if (levelColumn) tweens = levelColumn->getShapeTweens();
+    if (!(m_qualifiers & eCopyCells))
+      tweens = TShapeTween::withRowsRemoved(tweens, startRow, m_rowCount);
+    m_implicitTweens.append(tweens);
   }
 }
 
@@ -130,27 +138,37 @@ void CellsMover::getImplicitCellInfo() {
 // cells <- xsheet
 //
 
-void CellsMover::getCells(std::vector<TXshCell> &cells, int r, int c) const {
+void CellsMover::getCells(std::vector<TXshCell> &cells, BlockTweens &tweens,
+                          int r, int c) const {
   for (int i = 0; i < (int)cells.size(); i++) cells[i] = TXshCell();
+  tweens.assign(m_colCount, std::vector<TShapeTween>());
   TXsheet *xsh = getXsheet();
   for (int i = 0; i < m_colCount; i++) {
     TXshColumn *column = xsh->getColumn(c + i);
     if (column && column->isLocked()) continue;
     xsh->getCells(r, c + i, m_rowCount, &cells[m_rowCount * i]);
+    if (column && column->getLevelColumn())
+      tweens[i] = column->getLevelColumn()->getShapeTweensWithin(r, m_rowCount);
   }
 }
 
 //
 // xsheet <- cells
 //
-void CellsMover::setCells(const std::vector<TXshCell> &cells, int r,
-                          int c) const {
+void CellsMover::setCells(const std::vector<TXshCell> &cells,
+                          const BlockTweens &tweens, int r, int c) const {
   TXsheet *xsh = getXsheet();
   for (int i = 0; i < m_colCount; i++) {
     TXshColumn *column = xsh->getColumn(c + i);
     if (column)  // skip if columns is locked or doesn't support cells operation
       if (column->getCellColumn() == 0 || column->isLocked()) continue;
     xsh->setCells(r, c + i, m_rowCount, &cells[m_rowCount * i]);
+    column = xsh->getColumn(c + i);  // it may have just been created
+    TXshLevelColumn *levelColumn = column ? column->getLevelColumn() : nullptr;
+    if (!levelColumn) continue;
+    // The block's tweens replace those it covers
+    levelColumn->removeShapeTweensWithin(r, m_rowCount);
+    if (i < (int)tweens.size()) levelColumn->addShapeTweensAt(r, tweens[i]);
   }
 }
 
@@ -164,7 +182,7 @@ void CellsMover::saveCells() {
     r = m_pos.x;
     c = m_pos.y;
   }
-  getCells(m_oldCells, r, c);
+  getCells(m_oldCells, m_oldTweens, r, c);
 }
 
 //
@@ -187,7 +205,7 @@ void CellsMover::moveCells(const TPoint &pos) const {
       }
     }
   }
-  setCells(m_cells, r, c);
+  setCells(m_cells, m_tweens, r, c);
 
   // Act like implicit hold when dragging cells with pressing Shift key
   // or dragging Frame cell
@@ -254,6 +272,8 @@ void CellsMover::undoMoveCells(const TPoint &pos) const {
             for (int f = from; f <= to; f++)
               cellCol->setCell(f, m_implicitCellInfo[infoId].value(from));
           }
+          if (column->getLevelColumn())
+            column->getLevelColumn()->setShapeTweens(m_implicitTweens[infoId]);
           infoId++;
         }
         return;
@@ -262,8 +282,13 @@ void CellsMover::undoMoveCells(const TPoint &pos) const {
 
     for (int i = 0; i < m_colCount; i++) xsh->removeCells(r, c + i, m_rowCount);
   } else {
-    for (int i = 0; i < m_colCount; i++) xsh->clearCells(r, c + i, m_rowCount);
-    if (m_qualifiers & eOverwriteCells) setCells(m_oldCells, r, c);
+    for (int i = 0; i < m_colCount; i++) {
+      TXshColumn *column = xsh->getColumn(c + i);
+      if (column && column->getLevelColumn() && !column->isLocked())
+        column->getLevelColumn()->removeShapeTweensWithin(r, m_rowCount);
+      xsh->clearCells(r, c + i, m_rowCount);
+    }
+    if (m_qualifiers & eOverwriteCells) setCells(m_oldCells, m_oldTweens, r, c);
   }
 }
 
@@ -447,7 +472,12 @@ public:
       if (!m_cellsMover.getOrientation()->isVerticalTimeline())
         ra = m_cellsMover.getStartPos().x;
       TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
-      for (c = ca; c < ca + colCount; c++) xsh->clearCells(ra, c, rowCount);
+      for (c = ca; c < ca + colCount; c++) {
+        TXshColumn *column = xsh->getColumn(c);
+        if (column && column->getLevelColumn() && !column->isLocked())
+          column->getLevelColumn()->removeShapeTweensWithin(ra, rowCount);
+        xsh->clearCells(ra, c, rowCount);
+      }
     }
     m_cellsMover.moveCells();
 

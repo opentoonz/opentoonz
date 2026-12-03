@@ -35,6 +35,7 @@
 #include "toonz/palettecontroller.h"
 #include "toonz/tonionskinmaskhandle.h"
 #include "toonz/autoclose.h"
+#include "toonz/tshapetween.h"
 #include "toutputproperties.h"
 
 // TnzCore includes
@@ -322,8 +323,33 @@ TXshCell TTool::getImageCell() {
 
 //-----------------------------------------------------------------------------
 
+bool TTool::isShapeTweenCell() {
+  if (!m_application || m_application->getCurrentFrame()->isEditingLevel() ||
+      m_application->getCurrentObject()->isSpline())
+    return false;
+  return ShapeTweens::isTweenCell(
+      m_application->getCurrentXsheet()->getXsheet(),
+      m_application->getCurrentFrame()->getFrame(),
+      m_application->getCurrentColumn()->getColumnIndex());
+}
+
+//-----------------------------------------------------------------------------
+
 TImage *TTool::getImage(bool toBeModified, int subsampling) {
   assert(m_application);
+
+  // Guard the key drawing of shape tweens, here where all tools fetch images
+  if (isShapeTweenCell()) {
+    TTool *tool = m_application->getCurrentTool()->getTool();
+    if (toBeModified || (tool && (tool->getToolType() & TTool::LevelWriteTool)))
+      return 0;
+    static TImageP shown;  // keeps the generated frame while it is in use
+    shown = ShapeTweens::getTweenedImage(
+        m_application->getCurrentXsheet()->getXsheet(),
+        m_application->getCurrentFrame()->getFrame(),
+        m_application->getCurrentColumn()->getColumnIndex());
+    if (shown) return shown.getPointer();
+  }
 
   if (m_application->getCurrentFrame()->isPlaying())
     toBeModified =
@@ -396,6 +422,8 @@ TImage *TTool::touchImage() {
   //- - - - editing xsheet case starts here - - - -
 
   if (m_application->getCurrentObject()->isSpline()) return 0;
+  // A shape tween cell must be converted to a drawing before it is edited
+  if (isShapeTweenCell()) return 0;
 
   TSceneHandle *currentScene = m_application->getCurrentScene();
   ToonzScene *scene          = currentScene->getScene();

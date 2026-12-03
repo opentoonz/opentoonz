@@ -15,6 +15,9 @@
 #include "keyframedata.h"
 #include "columnselection.h"
 #include "orientation.h"
+#include "celldata.h"
+#include "shapetweencommand.h"
+#include "toonz/txshlevelcolumn.h"
 
 // TnzTools includes
 #include "tools/cursormanager.h"
@@ -74,6 +77,49 @@
 #include <QRegularExpression>
 
 namespace {
+
+//! How a cell takes part in a shape tween.
+struct TweenCell {
+  const TShapeTween *tween = nullptr;
+  bool broken              = false;  //!< The tween is skipped
+
+  //! Whether the cell follows key A in its range.
+  bool isInside(int row) const { return tween && row > tween->m_startRow; }
+};
+
+TweenCell tweenCell(TXshColumn *column, int row) {
+  TweenCell cell;
+  TXshLevelColumn *levelColumn = column ? column->getLevelColumn() : nullptr;
+  if (!levelColumn) return cell;
+  cell.tween = levelColumn->getShapeTween(row);
+  if (cell.tween) cell.broken = !ShapeTweens::isValid(levelColumn, *cell.tween);
+  return cell;
+}
+
+//! A generated pose: a chevron pointing along the direction of time, so that
+//! it reads apart from the line of a hold.
+void drawTweenArrow(QPainter &p, const QRect &rect, bool vertical,
+                    const QColor &color) {
+  // caps the chevron at 18 x 9 px in the Xsheet, 24 x 12 px in the Timeline
+  const int maxHalfWidth = vertical ? 9 : 12;
+  int along              = vertical ? rect.height() : rect.width();
+  int across             = vertical ? rect.width() : rect.height();
+  // 45 degree arms: the depth along time equals the half width across it
+  int half           = std::min({maxHalfWidth, (across - 4) / 2, along - 6});
+  half               = std::max(3, half);
+  QPointF centre     = QRectF(rect).center();
+  QPointF dir        = vertical ? QPointF(0, 1) : QPointF(1, 0);
+  QPointF side       = vertical ? QPointF(1, 0) : QPointF(0, 1);
+  QPointF tip        = centre + dir * (half / 2.0);
+  QPointF back       = tip - dir * half;
+  QPointF chevron[3] = {back - side * half, tip, back + side * half};
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+  p.setBrush(Qt::NoBrush);
+  p.drawPolyline(chevron, 3);
+  p.restore();
+}
 
 const bool checkContainsSingleLevel(TXshColumn *column,
                                     const std::string &columnName) {
@@ -1841,23 +1887,45 @@ void CellArea::drawCurrentTimeIndicator(QPainter &p, const QPoint &xy, int col,
 
 void CellArea::drawFrameMarker(QPainter &p, const QPoint &xy, QColor color,
                                bool isKeyFrame, bool isCamera) {
-  QColor outlineColor = Qt::black;
-  QPoint frameAdj     = m_viewer->getFrameZoomAdjustment();
-  QRect dotRect       = (isCamera)
-                            ? m_viewer->orientation()
+  QColor outlineColor  = Qt::black;
+  const Orientation *o = m_viewer->orientation();
+  QPoint frameAdj      = m_viewer->getFrameZoomAdjustment();
+  QRect dotRect        = (isCamera)
+                             ? m_viewer->orientation()
                             ->rect(PredefinedRect::CAMERA_FRAME_MARKER_AREA)
                             .translated(xy)
                             .translated(-frameAdj / 2)
-                            : m_viewer->orientation()
+                             : m_viewer->orientation()
                             ->rect(PredefinedRect::FRAME_MARKER_AREA)
                             .translated(xy)
                             .translated(-frameAdj / 2);
 
-  if (isKeyFrame)
-    m_viewer->drawPredefinedPath(p, PredefinedPath::FRAME_MARKER_DIAMOND,
-                                 dotRect.adjusted(1, 1, 1, 1).center(), color,
-                                 outlineColor);
-  else {
+  if (isKeyFrame) {
+    // 9x9 diamond with a 1px drop shadow, measured in device pixels so that it
+    // stays crisp at fractional display scales
+    // the Timeline has a keyframe row; the Xsheet reuses the marker's place
+    const QPoint center = o->isVerticalTimeline()
+                              ? dotRect.adjusted(1, 1, 1, 1).center()
+                              : o->rect(PredefinedRect::KEY_ICON)
+                                    .translated(xy - frameAdj / 2)
+                                    .center();
+    const qreal dpr     = p.device()->devicePixelRatioF();
+    p.save();
+    p.translate(QPointF(center) + QPointF(0.5, 0.5));
+    p.scale(1.0 / dpr, 1.0 / dpr);
+    // snap the origin to the device pixel grid
+    const QPointF origin = p.deviceTransform().map(QPointF());
+    p.translate(std::floor(origin.x()) - origin.x(),
+                std::floor(origin.y()) - origin.y());
+    // the shadow first (offset by 1px), then the diamond over it
+    for (int shadow = 1; shadow >= 0; --shadow)
+      for (int dy = -4; dy <= 4; ++dy) {
+        const int halfWidth = 4 - std::abs(dy);
+        p.fillRect(QRect(-halfWidth, dy + shadow, 2 * halfWidth + 1, 1),
+                   shadow ? outlineColor : color);
+      }
+    p.restore();
+  } else {
     // move to column center
     if (m_viewer->orientation()->isVerticalTimeline()) {
       PredefinedLine which =
@@ -1954,7 +2022,9 @@ void CellArea::drawLevelCell(QPainter &p, int row, int col, bool isReference,
           .adjusted(0, -std::round(double(frameAdj.y()) * 0.1), -frameAdj.y(),
                     -std::round(double(frameAdj.y()) * 0.9))
           .translated(xy);
-  if (showLevelName && (!isSimpleView || !o->isVerticalTimeline()))
+  if (showLevelName && !o->isVerticalTimeline())
+    markRect.moveCenter(QPoint(cellRect.center().x(), markRect.center().y()));
+  else if (showLevelName && !isSimpleView)
     markRect.moveCenter(cellRect.center());
   if (markRect.right() > rect.right()) markRect.setRight(rect.right());
 
@@ -2119,18 +2189,44 @@ void CellArea::drawLevelCell(QPainter &p, int row, int col, bool isReference,
   // if the same level & same fId with the previous cell,
   // draw continue line
   QString fnum;
-  if (sameLevel && prevCell.m_frameId == cell.m_frameId) {
-    if (o->isVerticalTimeline()) {
-      // not on line marker
-      PredefinedLine which =
-          Preferences::instance()->isLevelNameOnEachMarkerEnabled()
-              ? PredefinedLine::CONTINUE_LEVEL_WITH_NAME
-              : PredefinedLine::CONTINUE_LEVEL;
-
-      QLine continueLine = o->line(which).translated(xy);
-      continueLine.setP2(QPoint(continueLine.x2(), continueLine.y2()) -
-                         frameAdj);
-
+  TweenCell tween = tweenCell(xsh->getColumn(col), row);
+  bool isHeld     = sameLevel && prevCell.m_frameId == cell.m_frameId;
+  // a broken tween is skipped: its marks turn the error colour
+  QColor tweenColor = tween.broken ? m_viewer->getErrorTextColor()
+                                   : m_viewer->getShapeTweenColor();
+  // the Xsheet's line for a repeated drawing (not on line marker)
+  QLine continueLine;
+  if (o->isVerticalTimeline()) {
+    PredefinedLine which =
+        Preferences::instance()->isLevelNameOnEachMarkerEnabled()
+            ? PredefinedLine::CONTINUE_LEVEL_WITH_NAME
+            : PredefinedLine::CONTINUE_LEVEL;
+    continueLine = o->line(which).translated(xy);
+    continueLine.setP2(QPoint(continueLine.x2(), continueLine.y2()) - frameAdj);
+  }
+  if (tween.isInside(row) && isHeld && !tween.tween->isHold(row)) {
+    // a generated pose
+    QRect arrowRect = nameRect;
+    if (o->isVerticalTimeline())  // in line with the holds, with keys or not
+      arrowRect.moveCenter(QPoint(continueLine.x1(), nameRect.center().y()));
+    drawTweenArrow(p, arrowRect, o->isVerticalTimeline(), tweenColor);
+  } else if (isHeld) {
+    if (tween.isInside(row)) {
+      // a hold of the previous pose
+      if (o->isVerticalTimeline()) {
+        p.setPen(tweenColor);
+        p.drawLine(continueLine);
+      } else {
+        // the same pen and centre as the chevrons, so it runs through them
+        double cy = QRectF(nameRect).center().y();
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(tweenColor, 1.5, Qt::SolidLine, Qt::FlatCap));
+        p.drawLine(QLineF(cellRect.left(), cy, cellRect.right() + 1, cy));
+        p.restore();
+      }
+      p.setPen(penColor);
+    } else if (o->isVerticalTimeline()) {
       if (!showLevelName) {
         penColor.setAlphaF(0.5);
         p.setPen(penColor);
@@ -2148,12 +2244,6 @@ void CellArea::drawLevelCell(QPainter &p, int row, int col, bool isReference,
         p.setPen(Qt::NoPen);
         p.drawEllipse(markRect);
         p.setPen(penColor);
-      }
-
-      if (!o->isVerticalTimeline()) {
-        // Lets not draw normal marker if there is a keyframe here
-        TStageObject *pegbar = xsh->getStageObject(m_viewer->getObjectId(col));
-        if (pegbar->isKeyframe(row)) return;
       }
 
       drawFrameMarker(p, QPoint(x, y), (isRed ? Qt::red : Qt::black));
@@ -2639,13 +2729,14 @@ void CellArea::drawSoundTextColumn(QPainter &p, int r0, int r1, int col) {
         int margin = extraWidth / (2 * textCount);
         // Qt::TextJustificationForced flag is needed to make Qt::AlignJustify
         // to work on the single-line text
-        p.drawText(
-            unitedRect.adjusted(margin, 0, -margin, 0),
-            Qt::TextJustificationForced | Qt::AlignJustify | Qt::AlignVCenter,
-            text);
+        p.drawText(unitedRect.adjusted(margin, 0, -margin, 0),
+                   Qt::TextJustificationForced | Qt::AlignJustify |
+                       Qt::AlignVCenter | Qt::TextDontClip,
+                   text);
       } else {
         QString elided = elideText(text, fm, unitedRect.width(), "~");
-        p.drawText(unitedRect, Qt::AlignLeft | Qt::AlignVCenter, elided);
+        p.drawText(unitedRect,
+                   Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip, elided);
       }
     }
 
@@ -2714,7 +2805,9 @@ void CellArea::drawPaletteCell(QPainter &p, int row, int col,
           .adjusted(0, -std::round(double(frameAdj.y()) * 0.1), -frameAdj.y(),
                     -std::round(double(frameAdj.y()) * 0.9))
           .translated(xy);
-  if (!isSimpleView || !o->isVerticalTimeline())
+  if (!o->isVerticalTimeline())
+    markRect.moveCenter(QPoint(cellRect.center().x(), markRect.center().y()));
+  else if (!isSimpleView)
     markRect.moveCenter(cellRect.center());
   if (markRect.right() > rect.right()) markRect.setRight(rect.right());
 
@@ -2821,11 +2914,6 @@ void CellArea::drawPaletteCell(QPainter &p, int row, int col,
         p.setBrush(markColor);
         p.setPen(Qt::NoPen);
         p.drawEllipse(markRect);
-      }
-      if (!o->isVerticalTimeline()) {
-        // Lets not draw normal marker if there is a keyframe here
-        TStageObject *pegbar = xsh->getStageObject(m_viewer->getObjectId(col));
-        if (pegbar->isKeyframe(row)) return;
       }
       drawFrameMarker(p, QPoint(x, y), (isRed ? Qt::red : Qt::black));
       return;
@@ -2989,8 +3077,10 @@ void CellArea::drawKeyframe(QPainter &p, const QRect toBeUpdated) {
       if (pegbar->isKeyframe(row)) {
         QPoint xy     = m_viewer->positionToXY(CellPosition(row, col));
         QPoint target = tmpKeyRect.translated(xy).topLeft();
-        if (m_viewer->getFrameZoomFactor() <=
-            o->dimension(PredefinedDimension::SCALE_THRESHOLD)) {
+        // the Timeline's keyframe row only fits the diamond, at any zoom
+        if (!o->isVerticalTimeline() ||
+            m_viewer->getFrameZoomFactor() <=
+                o->dimension(PredefinedDimension::SCALE_THRESHOLD)) {
           QColor color = Qt::white;
           int x        = xy.x();
           int y        = xy.y();
@@ -3225,21 +3315,13 @@ bool CellArea::isKeyFrameArea(int col, int row, QPoint mouseInCell) {
                .contains(mouseInCell) &&
            row < k1 + 1;
 
-  QRect activeArea = (m_viewer->getFrameZoomFactor() >
-                              o->dimension(PredefinedDimension::SCALE_THRESHOLD)
-                          ? o->rect(PredefinedRect::KEYFRAME_AREA)
-                          : o->rect(PredefinedRect::FRAME_MARKER_AREA));
+  QRect activeArea = o->rect(PredefinedRect::KEYFRAME_AREA);
 
   // If directly over keyframe icon, return true
   if (pegbar->isKeyframe(row) &&
       activeArea.translated(-frameAdj / 2).contains(mouseInCell) &&
       row < k1 + 1)
     return true;
-
-  // In the white line area, if zoomed in.. narrow height by using frame marker
-  // area since it has a narrower height
-  if (m_viewer->getFrameZoomFactor() > 50)
-    activeArea = o->rect(PredefinedRect::FRAME_MARKER_AREA);
 
   // Adjust left and/or right edge depending on which part of white line you are
   // on
@@ -3912,6 +3994,31 @@ void CellArea::createCellMenu(QMenu &menu, bool isCellSelected, TXshCell cell,
       }
       menu.addAction(cmdManager->getAction(MI_FillEmptyCell));
 
+      TXshColumn *clickedColumn =
+          col >= 0 ? m_viewer->getXsheet()->getColumn(col) : nullptr;
+      TXshLevelColumn *levelColumn =
+          clickedColumn ? clickedColumn->getLevelColumn() : nullptr;
+      if (levelColumn && cell.getSimpleLevel() &&
+          cell.getSimpleLevel()->getType() == PLI_XSHLEVEL) {
+        QMenu *tweenMenu = menu.addMenu(tr("Shape Tween"));
+        tweenMenu->setToolTipsVisible(true);
+        if (!levelColumn->getShapeTween(row))
+          tweenMenu->addAction(cmdManager->getAction(MI_CreateShapeTween));
+        else {
+          tweenMenu->addAction(cmdManager->getAction(MI_SetInbetweenFrame));
+          tweenMenu->addAction(cmdManager->getAction(MI_SetHoldFrame));
+          tweenMenu->addSeparator();
+          if (ShapeTweens::isTweenCell(m_viewer->getXsheet(), row, col))
+            tweenMenu->addAction(
+                cmdManager->getAction(MI_ConvertInbetweenToDrawing));
+          tweenMenu->addAction(cmdManager->getAction(MI_ShapeTweenSettings));
+          // only when the selection reaches ranges without their tween
+          if (ShapeTweenCmd::canCreate())
+            tweenMenu->addAction(cmdManager->getAction(MI_CreateShapeTween));
+          tweenMenu->addAction(cmdManager->getAction(MI_RemoveShapeTween));
+        }
+      }
+
       menu.addSeparator();
 
       if (!soundTextCellsSelected)
@@ -3989,6 +4096,10 @@ void CellArea::createCellMenu(QMenu &menu, bool isCellSelected, TXshCell cell,
       if (!soundTextCellsSelected) {
         pasteSpecialMenu->addAction(cmdManager->getAction(MI_PasteDuplicate));
       }
+      const TCellData *clipboardCells = dynamic_cast<const TCellData *>(
+          QApplication::clipboard()->mimeData());
+      if (clipboardCells && clipboardCells->hasTweens())
+        pasteSpecialMenu->addAction(cmdManager->getAction(MI_PasteAsDrawings));
     }
     menu.addMenu(pasteSpecialMenu);
 
