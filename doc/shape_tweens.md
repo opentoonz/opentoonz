@@ -45,7 +45,8 @@ again on each inbetween and take the keys' colors.
 
 - Using a drawing tool on an inbetween or hold frame asks to convert the frame:
   it becomes a new drawing of the level, a key splitting the tween in two.
-  **Convert inbetween to drawing** does the same from the menu.
+  **Convert inbetween to drawing** does the same for all the selected cells
+  at once: each pose gets its own drawing, which its holds share.
 - Inserting or removing cells inside a range stretches or shrinks the tween.
 - Copying a whole range (from A's first cell to the row before B) pastes the
   tween with it; part of a range pastes as holds of A. Pasting or dropping

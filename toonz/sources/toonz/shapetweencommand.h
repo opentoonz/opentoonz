@@ -23,10 +23,11 @@ void setShapeTweens(TXshLevelColumn *column,
                     const std::vector<TShapeTween> &tweens,
                     const QString &historyString);
 
-//! Bakes what the shape tween cell shows as a new drawing of the level, which
-//! the cells from \b row to key B then hold, and splits the tween there
-//! (undoable). False if the cell is not a pose or hold of a valid tween.
-bool convertToDrawing(int row, int col);
+//! Bakes what each pose or hold of a shape tween in the cells shows as a new
+//! drawing of the level (a hold sharing its pose's), as one undoable step. The
+//! cells after each one in its tween hold its drawing, and the tween is split
+//! there. Returns how many cells were converted.
+int convertToDrawings(int r0, int c0, int r1, int c1);
 
 //! Asks to convert the current cell, as before drawing on it.
 void askToConvert();
