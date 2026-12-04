@@ -4001,7 +4001,6 @@ void CellArea::createCellMenu(QMenu &menu, bool isCellSelected, TXshCell cell,
       if (levelColumn && cell.getSimpleLevel() &&
           cell.getSimpleLevel()->getType() == PLI_XSHLEVEL) {
         QMenu *tweenMenu = menu.addMenu(tr("Shape Tween"));
-        tweenMenu->setToolTipsVisible(true);
         if (!levelColumn->getShapeTween(row))
           tweenMenu->addAction(cmdManager->getAction(MI_CreateShapeTween));
         else {
