@@ -15,6 +15,9 @@
 // Qt includes
 #include <QRegularExpression>
 
+// STD includes
+#include <algorithm>
+
 //-----------------------------------------------------------------------------
 
 namespace {
@@ -99,8 +102,110 @@ TXshColumn *TXshLevelColumn::clone() const {
   column->m_first = m_first;
   column->setColorTag(getColorTag());
   column->setColorFilterId(getColorFilterId());
+  column->m_shapeTweens = m_shapeTweens;
 
   return column;
+}
+
+//-----------------------------------------------------------------------------
+
+const TShapeTween *TXshLevelColumn::getShapeTween(int row) const {
+  for (const TShapeTween &tween : m_shapeTweens)
+    if (tween.contains(row)) return &tween;
+  return nullptr;
+}
+
+//-----------------------------------------------------------------------------
+
+void TXshLevelColumn::setShapeTweens(const std::vector<TShapeTween> &tweens) {
+  m_shapeTweens.clear();
+  for (const TShapeTween &tween : tweens) addShapeTween(tween);
+}
+
+//-----------------------------------------------------------------------------
+
+void TXshLevelColumn::addShapeTween(const TShapeTween &tween) {
+  if (tween.m_endRow <= tween.m_startRow) return;
+  auto it = m_shapeTweens.begin();
+  while (it != m_shapeTweens.end())
+    if (it->m_startRow < tween.m_endRow && tween.m_startRow < it->m_endRow)
+      it = m_shapeTweens.erase(it);
+    else
+      ++it;
+  it = std::find_if(m_shapeTweens.begin(), m_shapeTweens.end(),
+                    [&tween](const TShapeTween &other) {
+                      return other.m_startRow > tween.m_startRow;
+                    });
+  m_shapeTweens.insert(it, tween);
+}
+
+//-----------------------------------------------------------------------------
+
+std::vector<TShapeTween> TXshLevelColumn::getShapeTweensWithin(
+    int row, int rowCount) const {
+  std::vector<TShapeTween> tweens;
+  for (const TShapeTween &tween : m_shapeTweens)
+    if (tween.m_startRow >= row && tween.m_endRow <= row + rowCount) {
+      tweens.push_back(tween);
+      tweens.back().shift(-row);
+    }
+  return tweens;
+}
+
+//-----------------------------------------------------------------------------
+
+void TXshLevelColumn::removeShapeTweensWithin(int row, int rowCount) {
+  m_shapeTweens.erase(std::remove_if(m_shapeTweens.begin(), m_shapeTweens.end(),
+                                     [row, rowCount](const TShapeTween &tween) {
+                                       return tween.m_startRow >= row &&
+                                              tween.m_endRow <= row + rowCount;
+                                     }),
+                      m_shapeTweens.end());
+}
+
+//-----------------------------------------------------------------------------
+
+void TXshLevelColumn::addShapeTweensAt(int row,
+                                       const std::vector<TShapeTween> &tweens) {
+  for (TShapeTween tween : tweens) {
+    tween.shift(row);
+    addShapeTween(tween);
+  }
+}
+
+//-----------------------------------------------------------------------------
+
+void TXshLevelColumn::insertEmptyCells(int row, int rowCount) {
+  TXshCellColumn::insertEmptyCells(row, rowCount);
+  // Inserting back removed cells restores what their removal lost
+  for (size_t i = m_tweenRemovals.size(); i-- > 0;) {
+    const TweenRemoval &removal = m_tweenRemovals[i];
+    if (removal.row == row && removal.rowCount == rowCount &&
+        removal.after == m_shapeTweens) {
+      m_shapeTweens = removal.before;
+      m_tweenRemovals.erase(m_tweenRemovals.begin() + i, m_tweenRemovals.end());
+      return;
+    }
+  }
+  m_shapeTweens = TShapeTween::withRowsInserted(m_shapeTweens, row, rowCount);
+}
+
+//-----------------------------------------------------------------------------
+
+void TXshLevelColumn::removeCells(int row, int rowCount) {
+  TXshCellColumn::removeCells(row, rowCount);
+  if (m_shapeTweens.empty() || rowCount <= 0) return;
+
+  TweenRemoval removal = {
+      row, rowCount, m_shapeTweens,
+      TShapeTween::withRowsRemoved(m_shapeTweens, row, rowCount)};
+  m_shapeTweens = removal.after;
+  if (TShapeTween::withRowsInserted(removal.after, row, rowCount) !=
+      removal.before) {
+    if (m_tweenRemovals.size() >= 256)
+      m_tweenRemovals.erase(m_tweenRemovals.begin());
+    m_tweenRemovals.push_back(removal);
+  }
 }
 
 //-----------------------------------------------------------------------------
@@ -125,6 +230,8 @@ void TXshLevelColumn::loadData(TIStream &is) {
       is >> id;
       setColorFilterId(id);
     } else if (tagName == "cells") {
+      setShapeTweens(
+          TShapeTween::fromString(is.getTagAttribute("shapeTweens")));
       while (is.openChild(tagName)) {
         if (tagName == "cell") {
           TPersist *p = nullptr;
@@ -192,7 +299,10 @@ void TXshLevelColumn::saveData(TOStream &os) {
 
   int r0 = 0, r1 = 0;
   if (getRange(r0, r1)) {
-    os.openChild("cells");
+    std::map<std::string, std::string> attributes;
+    if (!m_shapeTweens.empty())
+      attributes["shapeTweens"] = TShapeTween::toString(m_shapeTweens);
+    os.openChild("cells", attributes);
     for (int r = r0; r <= r1; r++) {
       TXshCell cell = getCell(r);
       if (cell.isEmpty()) {

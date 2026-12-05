@@ -12,6 +12,7 @@
 #include "selectionutils.h"
 #include "columnselection.h"
 #include "reframepopup.h"
+#include "shapetweencommand.h"
 
 // TnzQt includes
 #include "toonzqt/tselectionhandle.h"
@@ -769,8 +770,15 @@ bool hasBlankOrAllIdentical(const TXsheet *xsh,
 void TCellSelection::reframeCells(int count) {
   if (isEmpty() || areAllColSelectedLocked()) return;
 
+  // Inside shape tweens, set their timing rather than collapse them
+  if (ShapeTweenCmd::reframe(m_range.m_r0, m_range.m_c0, m_range.m_r1,
+                             m_range.m_c1, count))
+    return;
+
   std::vector<int> colIndeces;
   for (int c = m_range.m_c0; c <= m_range.m_c1; c++) colIndeces.push_back(c);
+  if (ShapeTweenCmd::refuseReframe(m_range.m_r0, m_range.m_r1, colIndeces))
+    return;
 
   ReframeUndo *undo =
       new ReframeUndo(m_range.m_r0, m_range.m_r1, colIndeces, count);
@@ -793,6 +801,7 @@ void TColumnSelection::reframeCells(int count) {
   std::set<int>::const_iterator it;
   for (it = m_indices.begin(); it != m_indices.end(); it++)
     colIndeces.push_back(*it);
+  if (ShapeTweenCmd::refuseReframe(0, rowCount - 1, colIndeces)) return;
 
   ReframeUndo *undo = new ReframeUndo(0, rowCount - 1, colIndeces, count);
 
@@ -812,6 +821,8 @@ void TCellSelection::reframeWithEmptyInbetweens() {
 
   std::vector<int> colIndeces;
   for (int c = m_range.m_c0; c <= m_range.m_c1; c++) colIndeces.push_back(c);
+  if (ShapeTweenCmd::refuseReframe(m_range.m_r0, m_range.m_r1, colIndeces))
+    return;
 
   // destruction of m_reframePopup will be done along with the main window
   if (!m_reframePopup) m_reframePopup = new ReframePopup();
@@ -856,6 +867,7 @@ void TColumnSelection::reframeWithEmptyInbetweens() {
   std::set<int>::const_iterator it;
   for (it = m_indices.begin(); it != m_indices.end(); it++)
     colIndeces.push_back(*it);
+  if (ShapeTweenCmd::refuseReframe(0, rowCount - 1, colIndeces)) return;
 
   if (!m_reframePopup) m_reframePopup = new ReframePopup();
 

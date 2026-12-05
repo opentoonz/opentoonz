@@ -27,7 +27,8 @@ TCellData::TCellData() : m_rowCount(0), m_colCount(0) {}
 TCellData::TCellData(const TCellData *src)
     : m_cells(src->m_cells)
     , m_rowCount(src->m_rowCount)
-    , m_colCount(src->m_colCount) {}
+    , m_colCount(src->m_colCount)
+    , m_tweens(src->m_tweens) {}
 
 //-----------------------------------------------------------------------------
 
@@ -53,6 +54,7 @@ void TCellData::setCells(TXsheet *xsh, int r0, int c0, int r1, int c1) {
   m_cells.clear();
 
   m_cells.resize(m_rowCount * m_colCount);
+  m_tweens.assign(m_colCount, std::vector<CopiedTween>());
 
   int c;
   for (c = c0; c <= c1; c++) {
@@ -60,8 +62,33 @@ void TCellData::setCells(TXsheet *xsh, int r0, int c0, int r1, int c1) {
     TXshColumn *column = xsh->getColumn(c);
     if (!column || column->isEmpty()) continue;
     xsh->getCells(r0, c, m_rowCount, &m_cells[index * m_rowCount]);
+
+    TXshLevelColumn *levelColumn = column->getLevelColumn();
+    if (!levelColumn) continue;
+    for (const TShapeTween &tween : levelColumn->getShapeTweens()) {
+      if (tween.m_startRow > r1 || tween.m_endRow <= r0) continue;
+      CopiedTween copied = {tween, levelColumn->getCell(tween.m_startRow),
+                            levelColumn->getCell(tween.m_endRow),
+                            ShapeTweens::isValid(levelColumn, tween)};
+      copied.tween.shift(-r0);
+      m_tweens[index].push_back(copied);
+    }
   }
   setText("TCellData");
+}
+
+//-----------------------------------------------------------------------------
+
+bool TCellData::hasTweens() const {
+  for (const auto &column : m_tweens)
+    if (!column.empty()) return true;
+  return false;
+}
+
+//-----------------------------------------------------------------------------
+
+void TCellData::clearTweens() {
+  m_tweens.assign(m_colCount, std::vector<CopiedTween>());
 }
 
 //-----------------------------------------------------------------------------
@@ -101,6 +128,22 @@ bool TCellData::getCells(TXsheet *xsh, int r0, int c0, int &r1, int &c1,
     // inserisco le celle
     if (insert) xsh->insertCells(r0, c, m_rowCount);
     cellSet = xsh->setCells(r0, c, m_rowCount, &cells[index * m_rowCount]);
+
+    // The pasted cells replace the tweens lying within them (a removal undone
+    // by inserting cells may have restored some), and the shape tweens whose
+    // whole range was copied come with the cells
+    column                       = xsh->getColumn(c);
+    TXshLevelColumn *levelColumn = column ? column->getLevelColumn() : nullptr;
+    if (cellSet && levelColumn) {
+      levelColumn->removeShapeTweensWithin(r0, m_rowCount);
+      std::vector<TShapeTween> whole;
+      if (index < (int)m_tweens.size())
+        for (const CopiedTween &copied : m_tweens[index])
+          if (copied.tween.m_startRow >= 0 &&
+              copied.tween.m_endRow <= m_rowCount)
+            whole.push_back(copied.tween);
+      levelColumn->addShapeTweensAt(r0, whole);
+    }
   }
   return cellSet;
 }

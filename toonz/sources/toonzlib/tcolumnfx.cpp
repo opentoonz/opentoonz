@@ -1015,6 +1015,7 @@ void TLevelColumnFx::doCompute(TTile &tile, double frame,
     img = builder.getImage();
   } else {
     // Vector case (loading is immediate)
+    img = ShapeTweens::getTweenedImage(m_levelColumn, row);
     if (!img) {
       img = sl->getFullsampledFrame(
           fid, ((info.m_bpp == 64) ? ImageManager::is64bitEnabled : 0) |
@@ -1450,7 +1451,8 @@ bool TLevelColumnFx::doGetBBox(double frame, TRectD &bBox,
     }
     dpi = imageInfo.m_dpix / Stage::inch;
   } else {
-    TImageP img = m_levelColumn->getCell(row).getImage(false);
+    TImageP img = ShapeTweens::getTweenedImage(m_levelColumn, row);
+    if (!img) img = m_levelColumn->getCell(row).getImage(false);
     if (!img) return false;
     bBox = img->getBBox();
   }
@@ -1550,6 +1552,9 @@ std::string TLevelColumnFx::getAlias(double frame,
     if (palette && palette->isAnimated())
       rdata += "animatedPlt" + std::to_string(frame);
   }
+
+  // Shape tween cells hold a key drawing but show an in-between
+  rdata += ShapeTweens::getFrameAlias(m_levelColumn, (int)frame);
 
   if (Preferences::instance()->isIgnoreAlphaonColumn1Enabled()) {
     TXsheet *xsh  = m_levelColumn->getLevelColumn()->getXsheet();

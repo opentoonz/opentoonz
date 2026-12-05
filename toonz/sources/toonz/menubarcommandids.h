@@ -150,6 +150,14 @@
 #define MI_InsertFx "MI_InsertFx"
 #define MI_NewOutputFx "MI_NewOutputFx"
 
+#define MI_CreateShapeTween "MI_CreateShapeTween"
+#define MI_RemoveShapeTween "MI_RemoveShapeTween"
+#define MI_SetInbetweenFrame "MI_SetInbetweenFrame"
+#define MI_SetHoldFrame "MI_SetHoldFrame"
+#define MI_ShapeTweenSettings "MI_ShapeTweenSettings"
+#define MI_PasteAsDrawings "MI_PasteAsDrawings"
+#define MI_ConvertInbetweenToDrawing "MI_ConvertInbetweenToDrawing"
+
 #define MI_PasteNew "MI_PasteNew"
 #define MI_Autorenumber "MI_Autorenumber"
 #define MI_CreateBlankDrawing "MI_CreateBlankDrawing"

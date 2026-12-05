@@ -9,6 +9,8 @@
 #include "tmathutil.h"
 //#include "tstrokeutil.h"
 //#include "tsystem.h"
+#include <algorithm>
+#include <cmath>
 #include <utility>
 #include <limits>
 #include <list>
@@ -654,7 +656,22 @@ public:
 
   std::vector<StrokeTransform> m_transformation;
 
+  //! An endpoint (2 * stroke + end, end 1 is the last point) resting on another
+  //! stroke in both drawings, at these fractions of its length: in between, it
+  //! slides along that stroke from one to the other.
+  struct TJoint {
+    int m_endpoint, m_stroke;
+    double m_firstFraction, m_lastFraction;
+  };
+
+  bool m_retainConnections = false;
+  //! Endpoints meeting in both drawings, by groups.
+  std::vector<std::vector<int>> m_endpointGroups;
+  std::vector<TJoint> m_tJoints;
+
   void computeTransformation();
+  void computeConnections();
+  void retainConnections(const TVectorImageP &vi, double t) const;
 
   void transferColor(const TVectorImageP &destination) const;
 
@@ -674,6 +691,161 @@ TInbetween::TInbetween(const TVectorImageP firstImage,
 //-------------------------------------------------------------------
 
 TInbetween::~TInbetween() {}
+
+//-------------------------------------------------------------------
+
+void TInbetween::setRetainConnections(bool on) {
+  if (on && !m_imp->m_retainConnections) m_imp->computeConnections();
+  m_imp->m_retainConnections = on;
+}
+
+//-------------------------------------------------------------------
+
+namespace {
+
+const double connectionTolerance = 1.0;
+
+TPointD endPoint(const TStroke *stroke, int end) {
+  return convert(
+      stroke->getControlPoint(end ? stroke->getControlPointCount() - 1 : 0));
+}
+
+int findGroup(std::vector<int> &parent, int i) {
+  while (parent[i] != i) i = parent[i] = parent[parent[i]];
+  return i;
+}
+
+//! Whether an endpoint lies on the stroke, at an end of it or not, and where.
+bool touches(const TStroke *stroke, const TPointD &p, double &fraction) {
+  double w, dist2, len = stroke->getLength();
+  // The box test spares the costly nearest point search for far strokes
+  if (stroke->isSelfLoop() || len <= 2 * connectionTolerance ||
+      !stroke->getBBox().enlarge(connectionTolerance).contains(p) ||
+      !stroke->getNearestW(p, w, dist2) ||
+      dist2 > connectionTolerance * connectionTolerance)
+    return false;
+  fraction = std::min(std::max(stroke->getLength(w) / len, 0.0), 1.0);
+  return true;
+}
+
+//! Moves an end of the stroke by \b delta, the rest following less and less
+//! up to half its length.
+void moveStrokeEnd(TStroke *stroke, int end, const TPointD &delta) {
+  if (delta == TPointD()) return;
+  int n      = stroke->getControlPointCount();
+  double len = stroke->getLength(), range = 0.5 * len;
+  std::vector<double> lengths(n);
+  for (int k = 0; k < n; ++k) lengths[k] = stroke->getLengthAtControlPoint(k);
+  for (int k = 0; k < n; ++k) {
+    double dist = end ? len - lengths[k] : lengths[k];
+    double w    = (range <= 0)      ? 1.0
+                  : (dist >= range) ? 0.0
+                                    : 0.5 * (1.0 + std::cos(M_PI * dist / range));
+    if (k == (end ? n - 1 : 0)) w = 1.0;
+    if (w == 0.0) continue;
+    TThickPoint cp = stroke->getControlPoint(k);
+    stroke->setControlPoint(k, TThickPoint(convert(cp) + delta * w, cp.thick));
+  }
+}
+
+}  // namespace
+
+//-------------------------------------------------------------------
+
+void TInbetween::Imp::computeConnections() {
+  m_endpointGroups.clear();
+  m_tJoints.clear();
+
+  UINT count =
+      std::min(m_firstImage->getStrokeCount(), m_lastImage->getStrokeCount());
+  auto isOpen = [&](UINT i) {
+    return !m_firstImage->getStroke(i)->isSelfLoop() &&
+           !m_lastImage->getStroke(i)->isSelfLoop();
+  };
+  auto point = [&](const TVectorImageP &img, int endpoint) {
+    return endPoint(img->getStroke(endpoint / 2), endpoint % 2);
+  };
+
+  // Endpoints meeting in both drawings, grouped.
+  int endpoints = 2 * count;
+  std::vector<int> parent(endpoints);
+  for (int a = 0; a < endpoints; ++a) parent[a] = a;
+  for (int a = 0; a < endpoints; ++a) {
+    if (!isOpen(a / 2)) continue;
+    for (int b = a + 1; b < endpoints; ++b) {
+      if (!isOpen(b / 2)) continue;
+      if (tdistance(point(m_firstImage, a), point(m_firstImage, b)) <=
+              connectionTolerance &&
+          tdistance(point(m_lastImage, a), point(m_lastImage, b)) <=
+              connectionTolerance)
+        parent[findGroup(parent, a)] = findGroup(parent, b);
+    }
+  }
+  std::vector<std::vector<int>> groups(endpoints);
+  for (int a = 0; a < endpoints; ++a) groups[findGroup(parent, a)].push_back(a);
+  for (std::vector<int> &group : groups)
+    if (group.size() > 1) m_endpointGroups.push_back(group);
+
+  // Other endpoints resting on another stroke in both drawings: partway along
+  // it, or at one of its ends in one drawing only (as a T joint becoming a
+  // corner).
+  for (int a = 0; a < endpoints; ++a) {
+    if (!isOpen(a / 2) || groups[findGroup(parent, a)].size() != 1) continue;
+    for (UINT j = 0; j < count; ++j) {
+      if ((int)j == a / 2) continue;
+      double f1, f2;
+      if (touches(m_firstImage->getStroke(j), point(m_firstImage, a), f1) &&
+          touches(m_lastImage->getStroke(j), point(m_lastImage, a), f2)) {
+        m_tJoints.push_back({a, (int)j, f1, f2});
+        break;
+      }
+    }
+  }
+}
+
+//-------------------------------------------------------------------
+
+void TInbetween::Imp::retainConnections(const TVectorImageP &vi,
+                                        double t) const {
+  auto isPinned = [&](int stroke) {
+    return m_transformation[stroke].m_type == StrokeTransform::EQUAL;
+  };
+
+  // Each group meets where its unchanged strokes are, or else at the mean of
+  // where its strokes went.
+  for (const std::vector<int> &group : m_endpointGroups) {
+    TPointD target;
+    int pinned = -1;
+    for (int a : group) {
+      if (isPinned(a / 2)) {
+        pinned = a;
+        break;
+      }
+      target += endPoint(vi->getStroke(a / 2), a % 2);
+    }
+    if (pinned >= 0)
+      target = endPoint(vi->getStroke(pinned / 2), pinned % 2);
+    else
+      target = target * (1.0 / group.size());
+
+    for (int a : group) {
+      if (isPinned(a / 2)) continue;
+      TStroke *stroke = vi->getStroke(a / 2);
+      moveStrokeEnd(stroke, a % 2, target - endPoint(stroke, a % 2));
+    }
+  }
+
+  for (const TJoint &joint : m_tJoints) {
+    if (isPinned(joint.m_endpoint / 2)) continue;
+    const TStroke *host = vi->getStroke(joint.m_stroke);
+    double fraction =
+        (1 - t) * joint.m_firstFraction + t * joint.m_lastFraction;
+    TPointD target  = host->getPointAtLength(fraction * host->getLength());
+    TStroke *stroke = vi->getStroke(joint.m_endpoint / 2);
+    int end         = joint.m_endpoint % 2;
+    moveStrokeEnd(stroke, end, target - endPoint(stroke, end));
+  }
+}
 
 //-------------------------------------------------------------------
 
@@ -1525,6 +1697,8 @@ TVectorImageP TInbetween::Imp::tween(double t) const {
     vi->m_imp->m_strokes.push_back(vs);
 
   }  // end for each stroke
+
+  if (m_retainConnections) retainConnections(vi, t);
 
   if (m_firstImage->isComputedRegionAlmostOnce()) transferColor(vi);
 

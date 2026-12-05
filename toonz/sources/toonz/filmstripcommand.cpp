@@ -2444,6 +2444,8 @@ void FilmstripCmd::inbetweenWithoutUndo(
   }
 
   TInbetween inbetween(img0, img1);
+  inbetween.setRetainConnections(
+      Preferences::instance()->getInbetweenRetainConnections());
   for (int i = ia + 1; i < ib; ++i) {
     double t         = double(i - ia) / double(ib - ia);
     double s         = TInbetween::interpolation(t, algorithm);

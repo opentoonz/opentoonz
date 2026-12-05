@@ -264,6 +264,9 @@ class XsheetViewer final : public QFrame, public SaveLoadQSettings {
                  WRITE setFrameRangeMarkerLineColor)
   Q_PROPERTY(QColor CurrentTimeIndicatorColor READ getCurrentTimeIndicatorColor
                  WRITE setCurrentTimeIndicatorColor)
+  QColor m_shapeTweenColor = QColor(0, 235, 210);  // shape tween marks
+  Q_PROPERTY(
+      QColor ShapeTweenColor READ getShapeTweenColor WRITE setShapeTweenColor)
   // Column
   QColor m_columnTextColor;
   Q_PROPERTY(QColor ColumnTextColor READ getColumnTextColor WRITE
@@ -827,6 +830,8 @@ public:
   void setCurrentTimeIndicatorColor(const QColor &color) {
     m_currentTimeIndicatorColor = color;
   }
+  QColor getShapeTweenColor() const { return m_shapeTweenColor; }
+  void setShapeTweenColor(const QColor &color) { m_shapeTweenColor = color; }
 
   // Row
   void setCurrentRowBgColor(const QColor &color) {
