@@ -74,11 +74,13 @@ namespace {
         m_data["creator"].setString( m_creator.toStdString() );
         m_data.toStream(*m_stream, true);
       } catch (const std::exception &e) {
-        TSystem::outputDebug("TZM writer: " + to_string(m_path.getWideString()) +
-                             ": " + e.what());
+        TSystem::outputDebug(
+            "TZM writer: " + to_string(m_path.getWideString()) + ": " +
+            e.what());
       } catch (const TException &e) {
-        TSystem::outputDebug("TZM writer: " + to_string(m_path.getWideString()) +
-                             ": " + to_string(e.getMessage()));
+        TSystem::outputDebug(
+            "TZM writer: " + to_string(m_path.getWideString()) + ": " +
+            to_string(e.getMessage()));
       }
       delete m_stream;
     }
