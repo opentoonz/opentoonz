@@ -1140,7 +1140,7 @@ bool TAutocloser::Imp::exploreSpot(const Segment &s, TPoint &p) {
 
   x2a = x2b = (double)x2;
   y2a = y2b = (double)y2;
-  for (i = 0; i < m_aut_spot_samples; i++) {
+  for (i = 0; i < (int)m_aut_spot_samples; i++) {
     xnewa = x1 + (x2a - x1) * m_csa - (y2a - y1) * m_sna;
     ynewa = y1 + (y2a - y1) * m_csa + (x2a - x1) * m_sna;
     x3    = tround(xnewa);
