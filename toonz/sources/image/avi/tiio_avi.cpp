@@ -235,10 +235,11 @@ TLevelWriterAvi::~TLevelWriterAvi() {
 
   AVIFileExit();
   CoUninitialize();
+  // Destructors must not throw (it would terminate the app), so only log.
   if (!m_delayedFrames.empty())
-    throw TImageException(
-        getFilePath(),
-        "error compressing frame " + std::to_string(m_delayedFrames.front()));
+    TSystem::outputDebug("AVI writer: error compressing frame " +
+                         std::to_string(m_delayedFrames.front()) + " of " +
+                         ::to_string(getFilePath().getWideString()));
 }
 
 //-----------------------------------------------------------

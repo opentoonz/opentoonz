@@ -828,7 +828,7 @@ static void TTWAIN_BreakModalLoop(void) { TTwainData.breakModalLoop = TRUE; }
 static void TTWAIN_EmptyMessageQueue(void) { TTWAIN_EmptyMessageQueuePD(); }
 /*---------------------------------------------------------------------------*/
 static int TTWAIN_NativeXferHandler(void) {
-  TW_UINT32 hNative;
+  TW_HANDLE hNative = NULL;  /* pointer-sized on 64-bit */
 
   assert(TTWAIN_GetState() == TWAIN_TRANSFER_READY);
   if (TTWAIN_DS(DG_IMAGE, DAT_IMAGENATIVEXFER, MSG_GET, &hNative) ==
