@@ -110,11 +110,11 @@ int TTWAIN_LoadSourceManager(void) {
 /*---------------------------------------------------------------------------*/
 /*STATE 2 TO 3*/
 int TTWAIN_OpenSourceManager(void *hwnd) {
-  TTwainData.hwnd32SM = (TW_INT32)TTWAIN_GetValidHwnd(hwnd);
+  TTwainData.hwndSM = TTWAIN_GetValidHwnd(hwnd);
 
   if (TTWAIN_GetState() < TWAIN_SM_OPEN) {
     if (TTWAIN_LoadSourceManager() &&
-        TTWAIN_MGR(DG_CONTROL, DAT_PARENT, MSG_OPENDSM, &TTwainData.hwnd32SM)) {
+        TTWAIN_MGR(DG_CONTROL, DAT_PARENT, MSG_OPENDSM, &TTwainData.hwndSM)) {
       assert(TTWAIN_GetState() == TWAIN_SM_OPEN);
     }
   }
@@ -275,12 +275,12 @@ static int TTWAIN_CloseSource(void) {
 /*STATE 3 TO 2*/
 static int TTWAIN_CloseSourceManager(void *hwnd) {
   TTWAIN_EmptyMessageQueue();
-  TTwainData.hwnd32SM = (TW_INT32)TTWAIN_GetValidHwnd(hwnd);
+  TTwainData.hwndSM = TTWAIN_GetValidHwnd(hwnd);
 
   TTwainData.resultCode = TWRC_SUCCESS;
 
   if (TTWAIN_CloseSource() &&
-      TTWAIN_MGR(DG_CONTROL, DAT_PARENT, MSG_CLOSEDSM, &TTwainData.hwnd32SM)) {
+      TTWAIN_MGR(DG_CONTROL, DAT_PARENT, MSG_CLOSEDSM, &TTwainData.hwndSM)) {
     assert(TTWAIN_GetState() == TWAIN_SM_LOADED);
   }
   return (TTWAIN_GetState() <= TWAIN_SM_LOADED);
@@ -634,7 +634,7 @@ static BOOL CALLBACK myHackEnumFunction(HWND hwnd, LPARAM lParam) {
   GetWindowText(hwnd, (char *)&title, TITLESIZE);
   if (title[0] == 0x00) return 1; /*continue the search....*/
 
-  len = strlen(TTwainData.sourceId.ProductName);
+  len = (int)strlen(TTwainData.sourceId.ProductName);
   if (!len) return 0;
 
   len--;
@@ -1186,7 +1186,7 @@ int TTWAIN_InitVar(void) {
   if (TTwainData.initDone) return TRUE;
 
   TTwainData.DSM_Entry                  = 0;
-  TTwainData.hwnd32SM                   = 0;
+  TTwainData.hwndSM                     = 0;
   TTwainData.twainAvailable             = AVAIABLE_DONTKNOW;
   TTwainData.breakModalLoop             = FALSE;
   TTwainData.UIStatus                   = FALSE;
