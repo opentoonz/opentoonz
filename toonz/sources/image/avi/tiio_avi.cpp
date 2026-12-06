@@ -408,7 +408,9 @@ void TLevelWriterAvi::save(const TImageP &img, int frameIndex) {
       ICCOMPRESSFRAMES icf;
       memset(&icf, 0, sizeof icf);
 
-      icf.dwFlags     = (DWORD)&icf.lKeyRate;
+      // No flags: ICCOMPRESSFRAMES_PADDING is the only one defined, and
+      // padding isn't used.
+      icf.dwFlags     = 0;
       icf.lStartFrame = index;
       icf.lFrameCount = 0;
       icf.lQuality    = ICQUALITY_DEFAULT;
