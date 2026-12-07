@@ -458,7 +458,7 @@ public:
   int getSize() const override {
     size_t size = sizeof(*this);
     for (const TVectorImageP &image : {m_before, m_after}) {
-      for (int i = 0; i < image->getStrokeCount(); ++i)
+      for (int i = 0; i < (int)image->getStrokeCount(); ++i)
         size += sizeof(TStroke) + image->getStroke(i)->getControlPointCount() *
                                       sizeof(TThickPoint);
       size += image->getRegionCount() * sizeof(TRegion);
@@ -1294,7 +1294,8 @@ void ToonzVectorBrushTool::inputSetBusy(bool busy) {
                        m_breakAngles.getValue(), m_autoGroup.getValue(),
                        m_autoFill.getValue() && !m_bypassAutoClose,
                        m_isFrameCreated, m_isLevelCreated);
-      strokeCommitted = strokeCommitted || vi->getStrokeCount() > previousCount;
+      strokeCommitted =
+          strokeCommitted || (int)vi->getStrokeCount() > previousCount;
 
       if ((Preferences::instance()->getGuidedDrawingType() == 1 ||
           Preferences::instance()->getGuidedDrawingType() == 2) &&
