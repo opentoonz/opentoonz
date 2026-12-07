@@ -5,6 +5,7 @@
 
 #ifdef _WIN32
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #else
 #include <errno.h> /* obligatory includes */
 #include <signal.h>
@@ -49,22 +50,26 @@ int TTcpIpClient::connect(const QString &hostName, const QString &addrStr,
       unsigned long ipAddr = inet_addr(addrStr.c_str());
     }
   */
-  struct hostent *he = gethostbyname(hostName.toUtf8());
-  if (!he) {
-#ifdef _WIN32
-    int err = WSAGetLastError();
-#else
-#endif
+  // Resolve the host name to an IPv4 address.
+  struct addrinfo hints;
+  memset(&hints, 0, sizeof hints);
+  hints.ai_family   = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+
+  struct addrinfo *res = nullptr;
+  if (getaddrinfo(hostName.toUtf8().constData(), nullptr, &hints, &res) != 0 ||
+      !res) {
+    if (res) freeaddrinfo(res);
     return HOST_UNKNOWN;
   }
 
-  int socket_id = socket(AF_INET, SOCK_STREAM, 0);
-
   struct sockaddr_in addr;
   memset((char *)&addr, 0, sizeof addr);
-  addr.sin_family = he->h_addrtype;
-  addr.sin_port   = htons(port);
-  memcpy((char *)&(addr.sin_addr), he->h_addr, he->h_length);
+  memcpy(&addr, res->ai_addr, sizeof addr);
+  freeaddrinfo(res);
+  addr.sin_port = htons(port);
+
+  int socket_id = socket(AF_INET, SOCK_STREAM, 0);
 
   int rcConnect = ::connect(socket_id, (struct sockaddr *)&(addr), sizeof addr);
   if (rcConnect == SOCKET_ERROR) {
