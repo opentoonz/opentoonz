@@ -466,6 +466,14 @@ std::uint64_t ShapeTweens::getSignature(const TVectorImageP &img) {
     hashWord(hash, std::uint64_t(s->getStyle()));
     hashWord(hash, std::uint64_t(s->isSelfLoop()));
     hashWord(hash, std::uint64_t(img->getCommonGroupDepth(i, i ? i - 1 : 0)));
+    const auto &outline = s->outlineOptions();
+    hashWord(hash, outline.m_capStyle);
+    hashWord(hash, outline.m_joinStyle);
+    hashDouble(hash, outline.m_miterLower);
+    hashDouble(hash, outline.m_miterUpper);
+    hashWord(hash, std::uint64_t(outline.m_patternFrameOffset));
+    hashWord(hash, std::uint64_t(outline.m_patternFrameStep));
+    hashWord(hash, std::uint64_t(s->getControlPointCount()));
     for (int c = 0; c < s->getControlPointCount(); ++c) {
       TThickPoint p = s->getControlPoint(c);
       hashDouble(hash, p.x);

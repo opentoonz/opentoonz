@@ -603,6 +603,39 @@ void aReusedInbetweenerMatchesANewOne() {
   }
 }
 
+void outlineEditsInvalidateFramesAndAliases() {
+  auto drawings = movingSquares(2);
+  TXshSimpleLevel *sl = makeLevel(drawings);
+  sl->addRef();
+  TXsheet *xsh = new TXsheet;
+  xsh->addRef();
+  for (int r = 0; r < 4; ++r) xsh->setCell(r, 0, TXshCell(sl, TFrameId(1)));
+  xsh->setCell(4, 0, TXshCell(sl, TFrameId(2)));
+  auto *column = xsh->getColumn(0)->getLevelColumn();
+  column->addShapeTween(TShapeTween(0, 4));
+
+  const auto alias = ShapeTweens::getFrameAlias(column, 2);
+  TVectorImageP original = ShapeTweens::getTweenedImage(column, 2);
+  CHECK(original);
+  if (original) {
+    auto &outline = drawings[0]->getStroke(0)->outlineOptions();
+    outline.m_capStyle = outline.m_capStyle == TStroke::OutlineOptions::BUTT_CAP
+                             ? TStroke::OutlineOptions::ROUND_CAP
+                             : TStroke::OutlineOptions::BUTT_CAP;
+    ++outline.m_patternFrameOffset;
+    TVectorImageP updated = ShapeTweens::getTweenedImage(column, 2);
+    CHECK(ShapeTweens::getFrameAlias(column, 2) != alias);
+    CHECK(updated && updated != original);
+    if (updated) {
+      const auto &actual = updated->getStroke(0)->outlineOptions();
+      CHECK(actual.m_capStyle == outline.m_capStyle);
+      CHECK(actual.m_patternFrameOffset == outline.m_patternFrameOffset);
+    }
+  }
+  xsh->release();
+  sl->release();
+}
+
 void framesStayWhileADragEditsAKey() {
   std::vector<TVectorImageP> drawings = movingSquares(2);
   TXshSimpleLevel *sl                 = makeLevel(drawings);
@@ -679,6 +712,7 @@ int main(int argc, char *argv[]) {
   theViewerShowsGeneratedFrames();
   tweensAreSavedAsText();
   aReusedInbetweenerMatchesANewOne();
+  outlineEditsInvalidateFramesAndAliases();
   framesStayWhileADragEditsAKey();
   keyScopesShowTheSameFrames();
   return testing::testResult("shape tween");
