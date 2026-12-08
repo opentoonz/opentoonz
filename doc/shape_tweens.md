@@ -39,7 +39,9 @@ again on each inbetween and take the keys' colors.
   holds a tween and other cells, and whole columns with a tween, since it would
   collapse the tween.
 - **Shape Tween Settings...** sets the easing: Linear, Ease in, Ease out,
-  or Ease in and out.
+  or Ease in and out. It also sets whether the tween retains stroke
+  connections. New tweens start with the value in **Preferences > Vector**,
+  and the scene saves each tween's setting.
 
 ## Editing
 

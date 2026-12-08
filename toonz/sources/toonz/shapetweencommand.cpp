@@ -17,6 +17,7 @@
 #include "toonzqt/tselectionhandle.h"
 
 // TnzLib includes
+#include "toonz/preferences.h"
 #include "toonz/tcolumnhandle.h"
 #include "toonz/tframehandle.h"
 #include "toonz/tscenehandle.h"
@@ -32,6 +33,7 @@
 
 // Qt includes
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QMainWindow>
@@ -188,6 +190,7 @@ void changeSelectedTweens(const QString &historyString, Change change) {
 
 class ShapeTweenSettingsDialog final : public DVGui::Dialog {
   QComboBox *m_easing;
+  QCheckBox *m_retainConnections;
 
 public:
   static const int RemoveCode = 2;
@@ -207,6 +210,10 @@ public:
     m_easing->setFixedHeight(22);
     addWidget(QObject::tr("Easing:"), m_easing);
 
+    m_retainConnections = new QCheckBox(QObject::tr("Retain stroke connections"));
+    m_retainConnections->setChecked(tween.m_retainConnections);
+    addWidget(m_retainConnections);
+
     QPushButton *ok     = new QPushButton(QObject::tr("OK"));
     QPushButton *remove = new QPushButton(QObject::tr("Remove Shape Tween"));
     QPushButton *cancel = new QPushButton(QObject::tr("Cancel"));
@@ -220,6 +227,7 @@ public:
 
   void apply(TShapeTween &tween) const {
     tween.m_easing = TInbetween::TweenAlgorithm(m_easing->currentIndex());
+    tween.m_retainConnections = m_retainConnections->isChecked();
   }
 };
 
@@ -626,6 +634,8 @@ public:
     int r0, c0, r1, c1;
     getTargetCells(r0, c0, r1, c1);
     bool created = false;
+    const bool retainConnections =
+        Preferences::instance()->getInbetweenRetainConnections();
     TUndoManager::manager()->beginBlock();
     for (int c = c0; c <= c1; ++c) {
       TXshLevelColumn *column = levelColumn(c);
@@ -633,8 +643,10 @@ public:
       std::vector<TShapeTween> candidates;
       int row = r0;
       TShapeTween candidate;
-      while (nextShapeTweenCandidate(column, r1, row, candidate))
+      while (nextShapeTweenCandidate(column, r1, row, candidate)) {
+        candidate.m_retainConnections = retainConnections;
         candidates.push_back(candidate);
+      }
       if (candidates.empty()) continue;
       created = true;
 

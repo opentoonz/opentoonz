@@ -6,6 +6,7 @@
 #include "toonz/scriptbinding_image.h"
 #include "toonz/txshleveltypes.h"
 #include "toonz/txshlevelcolumn.h"
+#include "toonz/preferences.h"
 
 #include "tsystem.h"
 #include "tfiletype.h"
@@ -231,7 +232,14 @@ QScriptValue Scene::createShapeTween(int row, int col) {
     return context()->throwError(
         tr("A shape tween needs a Toonz Vector drawing followed by another "
            "drawing of the same level"));
-  levelColumn->addShapeTween(TShapeTween(startRow, endRow));
+  const TShapeTween *existing = levelColumn->getShapeTween(startRow);
+  if (existing && existing->m_startRow == startRow &&
+      existing->m_endRow == endRow)
+    return context()->thisObject();
+  TShapeTween tween(startRow, endRow);
+  tween.m_retainConnections =
+      Preferences::instance()->getInbetweenRetainConnections();
+  levelColumn->addShapeTween(tween);
   return context()->thisObject();
 }
 

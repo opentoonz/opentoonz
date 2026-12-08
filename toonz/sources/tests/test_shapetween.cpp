@@ -488,6 +488,7 @@ void tweensFollowInsertedAndRemovedCells() {
 void splittingATweenKeepsItsSettings() {
   TShapeTween tween(2, 10);
   tween.m_easing                  = TInbetween::EaseInInterpolation;
+  tween.m_retainConnections       = true;
   tween.m_holds                   = {3, 6, 8};
   std::vector<TShapeTween> halves = ShapeTweens::split(tween, 6);
   CHECK(halves.size() == 2);
@@ -498,6 +499,7 @@ void splittingATweenKeepsItsSettings() {
   CHECK(left.m_holds == std::set<int>({3}) &&
         right.m_holds == std::set<int>({8}));
   CHECK(left.m_easing == tween.m_easing && right.m_easing == tween.m_easing);
+  CHECK(left.m_retainConnections && right.m_retainConnections);
   // A half without in-between rows is no tween.
   CHECK(ShapeTweens::split(tween, 3).size() == 1);
   CHECK(ShapeTweens::split(tween, 9).size() == 1);
@@ -577,8 +579,9 @@ void tweensAreSavedAsText() {
   TShapeTween a(0, 9), b(9, 20);
   a.m_holds       = {2, 4, 6, 8};
   b.m_easing      = TInbetween::EaseInOutInterpolation;
+  b.m_retainConnections = true;
   std::string str = TShapeTween::toString({a, b});
-  CHECK(str == "v1|0,9,linear;h=2 4 6 8|9,20,easeInOut");
+  CHECK(str == "v1|0,9,linear;h=2 4 6 8|9,20,easeInOut;c=1");
   std::vector<TShapeTween> read = TShapeTween::fromString(str);
   CHECK(read.size() == 2 && read[0] == a && read[1] == b);
   CHECK(TShapeTween::fromString("").empty());

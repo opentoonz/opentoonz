@@ -44,6 +44,7 @@ public:
   int m_startRow;  //!< Row of key A's first cell.
   int m_endRow;    //!< Row of key B (exclusive end of the range).
   TInbetween::TweenAlgorithm m_easing;
+  bool m_retainConnections = false;
   //! Rows which repeat the previous pose; every other row is a pose.
   std::set<int> m_holds;
 

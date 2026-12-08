@@ -2032,9 +2032,6 @@ QWidget* PreferencesPopup::createVisualizationPage() {
   lay->setRowStretch(lay->rowCount(), 1);
   widget->setLayout(lay);
 
-  // Shape tweens show the other in-betweens now
-  m_onEditedFuncMap.insert(inbetweenRetainConnections,
-                           &PreferencesPopup::notifySceneChanged);
   return widget;
 }
 

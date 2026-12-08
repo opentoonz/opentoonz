@@ -3,7 +3,6 @@
 #include "toonz/tshapetween.h"
 
 // TnzLib includes
-#include "toonz/preferences.h"
 #include "toonz/txsheet.h"
 #include "toonz/txshcell.h"
 #include "toonz/txshlevelcolumn.h"
@@ -153,7 +152,9 @@ std::vector<TShapeTween> TShapeTween::withRowsRemoved(
 
 bool TShapeTween::operator==(const TShapeTween &other) const {
   return m_startRow == other.m_startRow && m_endRow == other.m_endRow &&
-         m_easing == other.m_easing && m_holds == other.m_holds;
+         m_easing == other.m_easing &&
+         m_retainConnections == other.m_retainConnections &&
+         m_holds == other.m_holds;
 }
 
 //-----------------------------------------------------------------------------
@@ -170,6 +171,7 @@ std::string TShapeTween::toString(const std::vector<TShapeTween> &tweens) {
       const char *space = "";
       for (int row : tween.m_holds) os << space << row, space = " ";
     }
+    if (tween.m_retainConnections) os << ";c=1";
   }
   return os.str();
 }
@@ -204,6 +206,8 @@ std::vector<TShapeTween> TShapeTween::fromString(const std::string &str) {
         while (is >> row)
           if (row > tween.m_startRow && row < tween.m_endRow)
             tween.m_holds.insert(row);
+      } else if (fields[f] == "c=1") {
+        tween.m_retainConnections = true;
       }
     }
     tweens.push_back(tween);
@@ -361,8 +365,7 @@ bool makePose(const TXshCell &cellA, const TXshCell &cellB,
   pose.b = slB->getFrame(cellB.m_frameId, false);
   if (!pose.a || !pose.b) return false;
   pose.t = tween.getT(row);
-  pose.retainConnections =
-      Preferences::instance()->getInbetweenRetainConnections();
+  pose.retainConnections = tween.m_retainConnections;
   return true;
 }
 
