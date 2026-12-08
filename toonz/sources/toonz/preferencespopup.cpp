@@ -2023,8 +2023,8 @@ QWidget* PreferencesPopup::createVisualizationPage() {
     insertUI(inbetweenRetainConnections, inbetweenLay);
     getUI<CheckBox*>(inbetweenRetainConnections)
         ->setToolTip(
-            tr("Retain stroke connections when running the Inbetween "
-               "command."));
+            tr("The default for the Retain stroke connections option of the "
+               "Inbetween command."));
   }
 
   lay->setRowStretch(lay->rowCount(), 1);

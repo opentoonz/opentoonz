@@ -2345,11 +2345,16 @@ class UndoInbetween final : public TUndo {
   std::vector<TFrameId> m_fids;
   std::vector<TVectorImageP> m_images;
   FilmstripCmd::InbetweenInterpolation m_interpolation;
+  bool m_retainConnections;
 
 public:
   UndoInbetween(TXshSimpleLevel *xl, std::vector<TFrameId> fids,
-                FilmstripCmd::InbetweenInterpolation interpolation)
-      : m_level(xl), m_fids(std::move(fids)), m_interpolation(interpolation) {
+                FilmstripCmd::InbetweenInterpolation interpolation,
+                bool retainConnections)
+      : m_level(xl)
+      , m_fids(std::move(fids))
+      , m_interpolation(interpolation)
+      , m_retainConnections(retainConnections) {
     for (const TFrameId &fid : m_fids) {
       m_images.push_back(m_level->getFrame(
           fid, false));  // no clone, level releases these images
@@ -2370,7 +2375,7 @@ public:
     TFrameId fid0 = m_fids.front();
     TFrameId fid1 = m_fids.back();
     FilmstripCmd::inbetweenWithoutUndo(m_level.getPointer(), fid0, fid1,
-                                       m_interpolation);
+                                       m_interpolation, m_retainConnections);
   }
 
   int getSize() const override {
@@ -2411,7 +2416,8 @@ private:
 
 void FilmstripCmd::inbetweenWithoutUndo(
     TXshSimpleLevel *sl, const TFrameId &fid0, const TFrameId &fid1,
-    FilmstripCmd::InbetweenInterpolation interpolation) {
+    FilmstripCmd::InbetweenInterpolation interpolation,
+    bool retainConnections) {
   if (!sl) return;
   std::vector<TFrameId> fids;
   sl->getFids(fids);
@@ -2444,8 +2450,7 @@ void FilmstripCmd::inbetweenWithoutUndo(
   }
 
   TInbetween inbetween(img0, img1);
-  inbetween.setRetainConnections(
-      Preferences::instance()->getInbetweenRetainConnections());
+  inbetween.setRetainConnections(retainConnections);
   for (int i = ia + 1; i < ib; ++i) {
     double t         = double(i - ia) / double(ib - ia);
     double s         = TInbetween::interpolation(t, algorithm);
@@ -2459,9 +2464,10 @@ void FilmstripCmd::inbetweenWithoutUndo(
 
 //-----------------------------------------------------------------------------
 
-void FilmstripCmd::inbetween(
-    TXshSimpleLevel *sl, const TFrameId &fid0, const TFrameId &fid1,
-    FilmstripCmd::InbetweenInterpolation interpolation) {
+void FilmstripCmd::inbetween(TXshSimpleLevel *sl, const TFrameId &fid0,
+                             const TFrameId &fid1,
+                             FilmstripCmd::InbetweenInterpolation interpolation,
+                             bool retainConnections) {
   std::vector<TFrameId> fids;
   std::vector<TFrameId> levelFids;
   sl->getFids(levelFids);
@@ -2471,9 +2477,10 @@ void FilmstripCmd::inbetween(
       fids.push_back(fid);
   }
 
-  TUndoManager::manager()->add(new UndoInbetween(sl, fids, interpolation));
+  TUndoManager::manager()->add(
+      new UndoInbetween(sl, fids, interpolation, retainConnections));
 
-  inbetweenWithoutUndo(sl, fid0, fid1, interpolation);
+  inbetweenWithoutUndo(sl, fid0, fid1, interpolation, retainConnections);
   TApp::instance()->getCurrentScene()->setDirtyFlag(true);
 }
 

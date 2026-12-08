@@ -735,7 +735,7 @@ void Preferences::definePreferenceItems() {
   define(guidedInterpolationType, "guidedInterpolationType", QMetaType::Int,
          1);  // Linear
   define(inbetweenRetainConnections, "inbetweenRetainConnections",
-         QMetaType::Bool, false);
+         QMetaType::Bool, true);
 #if defined(MACOSX) && defined(__LP64__)
   // OSX shared memory settings
   define(shmmax, "shmmax", QMetaType::Int, -1);
