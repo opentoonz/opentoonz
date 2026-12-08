@@ -750,7 +750,7 @@ void moveStrokeEnd(TStroke *stroke, int end, const TPointD &delta) {
 
 //! Moves the point at this length while keeping the host's other anchors.
 void moveJointOnHost(TStroke *host, double length, const TPointD &target) {
-  double w = host->getParameterAtLength(length);
+  double w            = host->getParameterAtLength(length);
   const TPointD delta = target - host->getPoint(w);
   if (delta == TPointD()) return;
   if (w <= 0.0 || w >= 1.0) {
@@ -863,15 +863,15 @@ void TInbetween::Imp::retainConnections(const TVectorImageP &vi,
       if (isPinned(joint.m_endpoint / 2) != adjustHost) continue;
       if (adjustHost && isPinned(joint.m_stroke)) continue;
 
-      TStroke *host = vi->getStroke(joint.m_stroke);
+      TStroke *host           = vi->getStroke(joint.m_stroke);
       const double hostLength = host->getLength();
       if (!(hostLength > 0.0) || !std::isfinite(hostLength)) continue;
 
       const double fraction =
           (1 - t) * joint.m_firstFraction + t * joint.m_lastFraction;
       const double length = fraction * hostLength;
-      TStroke *stem = vi->getStroke(joint.m_endpoint / 2);
-      const int end = joint.m_endpoint % 2;
+      TStroke *stem       = vi->getStroke(joint.m_endpoint / 2);
+      const int end       = joint.m_endpoint % 2;
       const TPointD point = endPoint(stem, end);
       if (adjustHost)
         moveJointOnHost(host, length, point);
@@ -1687,8 +1687,8 @@ TVectorImageP TInbetween::Imp::tween(double t) const {
             len2 += step2;
           }
           point2     = subStroke2->getThickPointAtLength(totalLen2);
-          point2 = TThickPoint(m_transformation[i].m_inverse * point2,
-                               point2.thick);
+          point2 =
+              TThickPoint(m_transformation[i].m_inverse * point2, point2.thick);
           finalPoint = subStroke1->getThickPointAtLength(totalLen1) * (1 - t) +
                        t * point2;
 
