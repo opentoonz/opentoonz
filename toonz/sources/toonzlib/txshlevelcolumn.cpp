@@ -118,6 +118,23 @@ const TShapeTween *TXshLevelColumn::getShapeTween(int row) const {
 //-----------------------------------------------------------------------------
 
 void TXshLevelColumn::setShapeTweens(const std::vector<TShapeTween> &tweens) {
+  bool sortedNonOverlapping = true;
+  int endRow = 0;
+  bool first = true;
+  for (const TShapeTween &tween : tweens) {
+    if (tween.m_endRow <= tween.m_startRow ||
+        (!first && tween.m_startRow < endRow)) {
+      sortedNonOverlapping = false;
+      break;
+    }
+    endRow = tween.m_endRow;
+    first = false;
+  }
+  if (sortedNonOverlapping) {
+    m_shapeTweens = tweens;
+    return;
+  }
+
   m_shapeTweens.clear();
   for (const TShapeTween &tween : tweens) addShapeTween(tween);
 }

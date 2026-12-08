@@ -105,6 +105,59 @@ TXshLevelColumn *levelColumn(int col) {
   return column ? column->getLevelColumn() : nullptr;
 }
 
+//! Finds the next valid drawing run touched by the selection. findRange also
+//! returns the end of a non-empty but invalid run, so failed runs are skipped
+//! in one step instead of rescanning each held row.
+bool nextShapeTweenCandidate(TXshLevelColumn *column, int r1, int &row,
+                             TShapeTween &candidate) {
+  while (row <= r1) {
+    int start = row, end = row + 1;
+    bool valid = ShapeTweens::findRange(column, row, start, end);
+    row       = end;
+    if (valid) {
+      candidate = TShapeTween(start, end);
+      return true;
+    }
+  }
+  return false;
+}
+
+//! Merges sorted, non-overlapping candidates with the column's sorted tweens.
+//! Exact existing ranges retain their settings; other overlaps are replaced.
+std::vector<TShapeTween> mergeShapeTweenCandidates(
+    const std::vector<TShapeTween> &existing,
+    const std::vector<TShapeTween> &candidates) {
+  std::vector<TShapeTween> merged;
+  merged.reserve(existing.size() + candidates.size());
+  size_t i = 0, j = 0;
+  while (i < existing.size() && j < candidates.size()) {
+    const TShapeTween &old = existing[i];
+    const TShapeTween &candidate = candidates[j];
+    if (old.m_endRow <= candidate.m_startRow) {
+      merged.push_back(old);
+      ++i;
+    } else if (candidate.m_endRow <= old.m_startRow) {
+      merged.push_back(candidate);
+      ++j;
+    } else if (old.m_startRow == candidate.m_startRow &&
+               old.m_endRow == candidate.m_endRow) {
+      merged.push_back(old);
+      ++i;
+      ++j;
+    } else {
+      merged.push_back(candidate);
+      ++j;
+      while (i < existing.size() &&
+             existing[i].m_startRow < candidate.m_endRow &&
+             candidate.m_startRow < existing[i].m_endRow)
+        ++i;
+    }
+  }
+  merged.insert(merged.end(), existing.begin() + i, existing.end());
+  merged.insert(merged.end(), candidates.begin() + j, candidates.end());
+  return merged;
+}
+
 //! Calls \b change on each tween reaching into the selected rows, then applies
 //! the changed columns as one undoable step.
 template <class Change>
@@ -481,17 +534,14 @@ bool ShapeTweenCmd::canCreate() {
   for (int c = c0; c <= c1; ++c) {
     TXshLevelColumn *column = levelColumn(c);
     if (!column || column->isLocked()) continue;
-    for (int row = r0; row <= r1;) {
-      int start, end;
-      if (!ShapeTweens::findRange(column, row, start, end)) {
-        ++row;
-        continue;
-      }
-      const TShapeTween *existing = column->getShapeTween(start);
-      if (!existing || existing->m_startRow != start ||
-          existing->m_endRow != end)
+    int row = r0;
+    TShapeTween candidate;
+    while (nextShapeTweenCandidate(column, r1, row, candidate)) {
+      const TShapeTween *existing =
+          column->getShapeTween(candidate.m_startRow);
+      if (!existing || existing->m_startRow != candidate.m_startRow ||
+          existing->m_endRow != candidate.m_endRow)
         return true;
-      row = end;
     }
   }
   return false;
@@ -580,27 +630,18 @@ public:
     for (int c = c0; c <= c1; ++c) {
       TXshLevelColumn *column = levelColumn(c);
       if (!column || column->isLocked()) continue;
-      // Every drawing in the selected rows starts a tween to the next one
-      for (int row = r0; row <= r1;) {
-        int start, end;
-        if (!ShapeTweens::findRange(column, row, start, end)) {
-          ++row;
-          continue;
-        }
-        // A tween over the same range already exists: keep its settings
-        const TShapeTween *existing = column->getShapeTween(start);
-        if (!existing || existing->m_startRow != start ||
-            existing->m_endRow != end) {
-          std::vector<TShapeTween> tweens = column->getShapeTweens();
-          column->addShapeTween(TShapeTween(start, end));
-          std::vector<TShapeTween> after = column->getShapeTweens();
-          column->setShapeTweens(tweens);
-          ShapeTweenCmd::setShapeTweens(column, after,
-                                        QObject::tr("Create Shape Tween"));
-        }
-        created = true;
-        row     = end;
-      }
+      std::vector<TShapeTween> candidates;
+      int row = r0;
+      TShapeTween candidate;
+      while (nextShapeTweenCandidate(column, r1, row, candidate))
+        candidates.push_back(candidate);
+      if (candidates.empty()) continue;
+      created = true;
+
+      std::vector<TShapeTween> after =
+          mergeShapeTweenCandidates(column->getShapeTweens(), candidates);
+      ShapeTweenCmd::setShapeTweens(column, after,
+                                    QObject::tr("Create Shape Tween"));
     }
     TUndoManager::manager()->endBlock();
     if (!created)
