@@ -91,6 +91,21 @@ public:
 
 namespace ShapeTweens {
 
+//! Saves the tweens in affected columns before an undoable cell edit.
+class DVAPI ColumnSnapshot {
+  struct Entry {
+    int column;
+    std::vector<TShapeTween> tweens;
+  };
+  std::vector<Entry> m_entries;
+
+public:
+  void capture(const TXsheet *xsh, int column);
+  void capture(const TXsheet *xsh, int firstColumn, int lastColumn);
+  void restore(TXsheet *xsh) const;
+  int memorySize() const;
+};
+
 //! Whether the range of the tween still holds one Toonz Vector drawing followed
 //! by another of the same level. An invalid tween shows drawing A.
 DVAPI bool isValid(const TXshCellColumn *column, const TShapeTween &tween);

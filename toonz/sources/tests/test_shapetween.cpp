@@ -485,6 +485,43 @@ void tweensFollowInsertedAndRemovedCells() {
   sl->release();
 }
 
+void undoRestoresTheTweenDisplacedByPaste() {
+  auto drawings = movingSquares(3);
+  TXshSimpleLevel *level = makeLevel(drawings);
+  level->addRef();
+  TXsheet *xsh = new TXsheet;
+  xsh->addRef();
+  const TXshCell a(level, TFrameId(1)), b(level, TFrameId(2));
+  for (int row = 0; row < 10; ++row) xsh->setCell(row, 0, a);
+  xsh->setCell(10, 0, b);
+  auto *column = xsh->getColumn(0)->getLevelColumn();
+  TShapeTween original(0, 10);
+  original.m_easing = TInbetween::EaseInInterpolation;
+  original.setHolds(4, 5, true);
+  column->addShapeTween(original);
+
+  ShapeTweens::ColumnSnapshot beforePaste;
+  beforePaste.capture(xsh, 0);
+  const TShapeTween copied(0, 3);
+  const TXshCell c(level, TFrameId(3));
+  const TXshCell pasted[] = {a, a, a, c};
+  for (int pass = 0; pass < 2; ++pass) {
+    xsh->insertCells(3, 0, 4);
+    xsh->setCells(3, 0, 4, pasted);
+    column->removeShapeTweensWithin(3, 4);
+    column->addShapeTweensAt(3, {copied});
+    CHECK(column->getShapeTween(0) == nullptr);
+    CHECK(column->getShapeTween(3) != nullptr);
+
+    xsh->removeCells(3, 0, 4);
+    beforePaste.restore(xsh);
+    CHECK(column->getShapeTweens() == std::vector<TShapeTween>({original}));
+    CHECK(ShapeTweens::isValid(column, original));
+  }
+  xsh->release();
+  level->release();
+}
+
 void splittingATweenKeepsItsSettings() {
   TShapeTween tween(2, 10);
   tween.m_easing                  = TInbetween::EaseInInterpolation;
@@ -732,6 +769,7 @@ int main(int argc, char *argv[]) {
   retainedEndsSlideFromTheMiddleToTheEnd();
   keysShowTheirPairStroke();
   tweensFollowInsertedAndRemovedCells();
+  undoRestoresTheTweenDisplacedByPaste();
   splittingATweenKeepsItsSettings();
   retainedHostMeetsStationaryStem();
   theViewerShowsGeneratedFrames();

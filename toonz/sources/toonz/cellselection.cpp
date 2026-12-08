@@ -211,16 +211,19 @@ class PasteCellsUndo final : public TUndo {
   std::vector<bool> m_areOldColumnsEmpty;
   bool m_containsSoundColumn;
   std::map<int, std::string> m_oldEmptyColumnNames;
+  ShapeTweens::ColumnSnapshot m_tweensBefore;
 
 public:
   PasteCellsUndo(int r0, int c0, int r1, int c1, int oldR0, int oldC0,
                  int oldR1, int oldC1, const std::vector<bool> &areColumnsEmpty,
                  bool containsSoundColumn,
                  const std::map<int, std::string> &oldEmptyColumnNames =
-                     std::map<int, std::string>())
+                     std::map<int, std::string>(),
+                 ShapeTweens::ColumnSnapshot tweensBefore = {})
       : m_areOldColumnsEmpty(areColumnsEmpty)
       , m_containsSoundColumn(containsSoundColumn)
-      , m_oldEmptyColumnNames(oldEmptyColumnNames) {
+      , m_oldEmptyColumnNames(oldEmptyColumnNames)
+      , m_tweensBefore(std::move(tweensBefore)) {
     m_data       = new TCellData();
     TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
     m_data->setCells(xsh, r0, c0, r1, c1);
@@ -251,6 +254,7 @@ public:
 
     // Cut cells that are in newSelection
     cutCellsWithoutUndo(r0, c0, r1, c1);
+    m_tweensBefore.restore(xsh);
     // If the columns were empty, reset them (this is necessary for special
     // columns, sound columns or palette)
     assert(c1 - c0 + 1 == (int)m_areOldColumnsEmpty.size());
@@ -270,7 +274,9 @@ public:
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_tweensBefore.memorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Paste Cells"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -981,14 +987,17 @@ class OverwritePasteCellsUndo final : public TUndo {
 
   QMimeData *m_beforeData;
   bool m_containsSoundColumn;
+  ShapeTweens::ColumnSnapshot m_tweensBefore;
 
 public:
   OverwritePasteCellsUndo(int r0, int c0, int r1, int c1, int oldR0, int oldC0,
                           int oldR1, int oldC1,
                           const std::vector<bool> &areColumnsEmpty,
-                          TCellData *beforeData, bool containsSoundColumn)
+                          TCellData *beforeData, bool containsSoundColumn,
+                          ShapeTweens::ColumnSnapshot tweensBefore)
       : m_areOldColumnsEmpty(areColumnsEmpty)
-      , m_containsSoundColumn(containsSoundColumn) {
+      , m_containsSoundColumn(containsSoundColumn)
+      , m_tweensBefore(std::move(tweensBefore)) {
     TCellData *data = new TCellData();
     TXsheet *xsh    = TApp::instance()->getCurrentXsheet()->getXsheet();
     data->setCells(xsh, r0, c0, r1, c1);
@@ -1035,6 +1044,7 @@ public:
      * and paste it --*/
     clipboard->setMimeData(cloneData(m_beforeData), QClipboard::Clipboard);
     pasteCellsWithoutUndo(r0, c0, r1, c1, true, false, false);
+    m_tweensBefore.restore(xsh);
 
     /*-- Restore clipboard --*/
     clipboard->setMimeData(mimeData, QClipboard::Clipboard);
@@ -1063,7 +1073,9 @@ public:
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_tweensBefore.memorySize();
+  }
 
   QString getHistoryString() override {
     return QObject::tr("Overwrite Paste Cells");
@@ -1531,6 +1543,8 @@ bool pasteCellDataImpl(TCellSelection *selection, const TCellData *cellData,
     }
   }
 
+  ShapeTweens::ColumnSnapshot tweensBefore;
+  tweensBefore.capture(xsh, c0, c0 + cellData->getColCount() - 1);
   bool isPaste = pasteCellsWithoutUndo(cellData, r0, c0, r1, c1);
 
   TCellSelection *cellSelection = dynamic_cast<TCellSelection *>(
@@ -1569,7 +1583,7 @@ bool pasteCellDataImpl(TCellSelection *selection, const TCellData *cellData,
   }
   TUndoManager::manager()->add(new PasteCellsUndo(
       r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, areColumnsEmpty,
-      containsSoundColumn, emptyColumnNames));
+      containsSoundColumn, emptyColumnNames, std::move(tweensBefore)));
   TApp::instance()->getCurrentScene()->setDirtyFlag(true);
   if (containsSoundColumn)
     TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
@@ -2500,6 +2514,8 @@ void TCellSelection::pasteDuplicateCells() {
 
     assert(newCellData->getCellCount() == cellData->getCellCount());
 
+    ShapeTweens::ColumnSnapshot tweensBefore;
+    tweensBefore.capture(xsh, c0, c0 + newCellData->getColCount() - 1);
     bool isPaste = pasteCellsWithoutUndo(newCellData, r0, c0, r1, c1);
 
     // If the current selection is TCellSelection, select the pasted cells
@@ -2541,7 +2557,8 @@ void TCellSelection::pasteDuplicateCells() {
 
     TUndoManager::manager()->add(
         new PasteCellsUndo(r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1,
-                           areColumnsEmpty, containsSoundColumn));
+                           areColumnsEmpty, containsSoundColumn, {},
+                           std::move(tweensBefore)));
     TApp::instance()->getCurrentScene()->setDirtyFlag(true);
   }
 
@@ -3520,6 +3537,8 @@ void TCellSelection::overWritePasteCells() {
     c1                    = c0 + cellData->getColCount() - 1;
     TCellData *beforeData = new TCellData();
     beforeData->setCells(xsh, r0, c0, r1, c1);
+    ShapeTweens::ColumnSnapshot tweensBefore;
+    tweensBefore.capture(xsh, c0, c1);
 
     /*-- Set Insert to False to perform Overwrite paste
             r1,c1 are resized according to the paste range
@@ -3562,7 +3581,7 @@ void TCellSelection::overWritePasteCells() {
      * before paste --*/
     TUndoManager::manager()->add(new OverwritePasteCellsUndo(
         r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, areColumnsEmpty, beforeData,
-        containsSoundColumn));
+        containsSoundColumn, std::move(tweensBefore)));
     TUndoManager::manager()->endBlock();
     TApp::instance()->getCurrentScene()->setDirtyFlag(true);
     if (containsSoundColumn)

@@ -215,6 +215,37 @@ std::vector<TShapeTween> TShapeTween::fromString(const std::string &str) {
   return tweens;
 }
 
+void ShapeTweens::ColumnSnapshot::capture(const TXsheet *xsh, int column) {
+  TXshColumn *xshColumn = column >= 0 ? xsh->getColumn(column) : nullptr;
+  const auto *levelColumn = xshColumn ? xshColumn->getLevelColumn() : nullptr;
+  if (levelColumn && !levelColumn->getShapeTweens().empty())
+    m_entries.push_back({column, levelColumn->getShapeTweens()});
+}
+
+void ShapeTweens::ColumnSnapshot::capture(const TXsheet *xsh, int firstColumn,
+                                         int lastColumn) {
+  for (int column = firstColumn; column <= lastColumn; ++column)
+    capture(xsh, column);
+}
+
+void ShapeTweens::ColumnSnapshot::restore(TXsheet *xsh) const {
+  for (const Entry &entry : m_entries) {
+    TXshColumn *column = xsh->getColumn(entry.column);
+    if (auto *levelColumn = column ? column->getLevelColumn() : nullptr)
+      levelColumn->setShapeTweens(entry.tweens);
+  }
+}
+
+int ShapeTweens::ColumnSnapshot::memorySize() const {
+  size_t bytes = m_entries.capacity() * sizeof(Entry);
+  for (const Entry &entry : m_entries) {
+    bytes += entry.tweens.capacity() * sizeof(TShapeTween);
+    for (const TShapeTween &tween : entry.tweens)
+      bytes += tween.m_holds.size() * (sizeof(int) + 3 * sizeof(void *));
+  }
+  return static_cast<int>(bytes);
+}
+
 //=============================================================================
 //    Evaluation
 //=============================================================================
