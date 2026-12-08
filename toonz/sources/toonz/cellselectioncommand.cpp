@@ -1283,32 +1283,38 @@ namespace {
 
 class RollupUndo : public TUndo {
   int m_r0, m_c0, m_r1, m_c1;
+  // Rolling back does not restore the tweens a roll changed.
+  ShapeTweens::ColumnSnapshot m_shapeTweens;
+
+protected:
+  //! Rolls the cells up or down; \b restoreTweens is set when undoing.
+  void roll(bool up, bool restoreTweens) const {
+    TApp *app    = TApp::instance();
+    TXsheet *xsh = app->getCurrentXsheet()->getXsheet();
+
+    if (up)
+      xsh->rollupCells(m_r0, m_c0, m_r1, m_c1);
+    else
+      xsh->rolldownCells(m_r0, m_c0, m_r1, m_c1);
+    if (restoreTweens) m_shapeTweens.restore(xsh);
+
+    app->getCurrentXsheet()->notifyXsheetChanged();
+    app->getCurrentScene()->setDirtyFlag(true);
+  }
 
 public:
   RollupUndo(int r0, int c0, int r1, int c1)
-      : m_r0(r0), m_c0(c0), m_r1(r1), m_c1(c1) {}
-
-  void redo() const override {
-    TApp *app    = TApp::instance();
-    TXsheet *xsh = app->getCurrentXsheet()->getXsheet();
-
-    xsh->rollupCells(m_r0, m_c0, m_r1, m_c1);
-
-    app->getCurrentXsheet()->notifyXsheetChanged();
-    app->getCurrentScene()->setDirtyFlag(true);
+      : m_r0(r0), m_c0(c0), m_r1(r1), m_c1(c1) {
+    m_shapeTweens.capture(TApp::instance()->getCurrentXsheet()->getXsheet(),
+                          c0, c1);
   }
 
-  void undo() const override {
-    TApp *app    = TApp::instance();
-    TXsheet *xsh = app->getCurrentXsheet()->getXsheet();
+  void redo() const override { roll(true, false); }
+  void undo() const override { roll(false, true); }
 
-    xsh->rolldownCells(m_r0, m_c0, m_r1, m_c1);
-
-    app->getCurrentXsheet()->notifyXsheetChanged();
-    app->getCurrentScene()->setDirtyFlag(true);
+  int getSize() const override {
+    return sizeof(*this) + m_shapeTweens.memorySize();
   }
-
-  int getSize() const override { return sizeof(*this); }
 
   QString getHistoryString() override { return QObject::tr("Roll Up"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -1336,8 +1342,8 @@ class RolldownUndo final : public RollupUndo {
 public:
   RolldownUndo(int r0, int c0, int r1, int c1) : RollupUndo(r0, c0, r1, c1) {}
 
-  void redo() const override { RollupUndo::undo(); }
-  void undo() const override { RollupUndo::redo(); }
+  void redo() const override { roll(false, false); }
+  void undo() const override { roll(true, true); }
 
   QString getHistoryString() override { return QObject::tr("Roll Down"); }
 };

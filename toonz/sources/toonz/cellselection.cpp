@@ -1122,11 +1122,14 @@ class OverwritePasteNumbersUndo final : public TUndo {
   TCellSelection *m_newSelection;
   QMimeData *m_data;
   QMimeData *m_beforeData;
+  ShapeTweens::ColumnSnapshot m_tweensBefore;
 
 public:
   OverwritePasteNumbersUndo(int r0, int c0, int r1, int c1, int oldR0,
                             int oldC0, int oldR1, int oldC1,
-                            TCellData *beforeData) {
+                            TCellData *beforeData,
+                            ShapeTweens::ColumnSnapshot tweensBefore)
+      : m_tweensBefore(std::move(tweensBefore)) {
     // keep the pasted data
     TCellData *data = new TCellData();
     TXsheet *xsh    = TApp::instance()->getCurrentXsheet()->getXsheet();
@@ -1165,6 +1168,7 @@ public:
     // execute pasting
     clipboard->setMimeData(cloneData(m_beforeData), QClipboard::Clipboard);
     pasteCellsWithoutUndo(r0, c0, r1, c1, true, false, false);
+    m_tweensBefore.restore(xsh);
 
     // restore clipboard
     clipboard->setMimeData(mimeData, QClipboard::Clipboard);
@@ -1196,7 +1200,9 @@ public:
     TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_tweensBefore.memorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Paste Numbers"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -3658,6 +3664,8 @@ void TCellSelection::overwritePasteNumbers() {
       c1 = c0 + cellData->getColCount() - 1;
     TCellData *beforeData = new TCellData();
     beforeData->setCells(xsh, r0, c0, r1, c1);
+    ShapeTweens::ColumnSnapshot tweensBefore;
+    tweensBefore.capture(xsh, c0, c1);
 
     bool isPaste = pasteNumbersWithoutUndo(r0, c0, r1, c1);
 
@@ -3669,7 +3677,8 @@ void TCellSelection::overwritePasteNumbers() {
     // r0,c0,r1,c1 : pasted region  oldR0,oldC0,oldR1,oldC1 : selected area
     // before pasting
     TUndoManager::manager()->add(new OverwritePasteNumbersUndo(
-        r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, beforeData));
+        r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, beforeData,
+        std::move(tweensBefore)));
     TApp::instance()->getCurrentScene()->setDirtyFlag(true);
 
     delete beforeData;

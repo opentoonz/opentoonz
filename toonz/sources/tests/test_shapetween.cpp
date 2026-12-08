@@ -530,6 +530,35 @@ void undoRestoresTheTweenDisplacedByPaste() {
   level->release();
 }
 
+//! Rolling cells back restores them but not the tweens: undo needs the
+//! snapshot.
+void undoRestoresTheTweenRolledUp() {
+  auto drawings = movingSquares(2);
+  TXshSimpleLevel *level = makeLevel(drawings);
+  level->addRef();
+  TXsheet *xsh = new TXsheet;
+  xsh->addRef();
+  const TXshCell a(level, TFrameId(1)), b(level, TFrameId(2));
+  for (int row = 3; row < 10; ++row) xsh->setCell(row, 0, a);
+  for (int row = 10; row < 13; ++row) xsh->setCell(row, 0, b);
+  auto *column = xsh->getColumn(0)->getLevelColumn();
+  TShapeTween original(3, 10);
+  original.setHolds(5, 5, true);
+  column->addShapeTween(original);
+
+  ShapeTweens::ColumnSnapshot beforeRoll;
+  beforeRoll.capture(xsh, 0);
+  xsh->rollupCells(3, 0, 12, 0);
+  xsh->rolldownCells(3, 0, 12, 0);
+  for (int row = 3; row < 13; ++row)
+    CHECK(xsh->getCell(row, 0) == (row < 10 ? a : b));
+  CHECK(column->getShapeTweens() != std::vector<TShapeTween>({original}));
+  beforeRoll.restore(xsh);
+  CHECK(column->getShapeTweens() == std::vector<TShapeTween>({original}));
+  xsh->release();
+  level->release();
+}
+
 void splittingATweenKeepsItsSettings() {
   TShapeTween tween(2, 10);
   tween.m_easing                  = TInbetween::EaseInInterpolation;
@@ -794,6 +823,7 @@ int main(int argc, char *argv[]) {
   keysShowTheirPairStroke();
   tweensFollowInsertedAndRemovedCells();
   undoRestoresTheTweenDisplacedByPaste();
+  undoRestoresTheTweenRolledUp();
   splittingATweenKeepsItsSettings();
   theViewerShowsGeneratedFrames();
   tweensAreSavedAsText();

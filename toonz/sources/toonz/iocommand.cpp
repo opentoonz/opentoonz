@@ -64,6 +64,7 @@
 #include "toonz/txshleveltypes.h"
 #include "toonz/txshsoundtextcolumn.h"
 #include "toonz/tstageobjecttree.h"
+#include "toonz/tshapetween.h"
 #include "toonz/levelset.h"
 #include "toonz/namebuilder.h"
 #include "toonz/fullcolorpalette.h"
@@ -1088,6 +1089,8 @@ class ExposeLevelUndo final : public TUndo {
   int m_frameCount;
   bool m_insertEmptyColumn;
   ExposeType m_type;
+  // Removing and inserting the rows back does not restore their tweens.
+  ShapeTweens::ColumnSnapshot m_shapeTweens;
 
 public:
   ExposeLevelUndo(TXshSimpleLevel *sl, int row, int col, int frameCount,
@@ -1099,8 +1102,9 @@ public:
       , m_insertEmptyColumn(insertEmptyColumn)
       , m_fids()
       , m_type(type) {
+    TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+    m_shapeTweens.capture(xsh, col);
     if (type == eOverWrite) {
-      TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
       int r;
       for (r = row; r < frameCount + row; r++)
         m_oldCells.push_back(xsh->getCell(r, col));
@@ -1122,6 +1126,7 @@ public:
         if (!m_oldCells.empty())
           xsh->setCells(m_row, m_col, m_frameCount, &m_oldCells[0]);
       }
+      m_shapeTweens.restore(xsh);
       app->getCurrentXsheet()->notifyXsheetChanged();
     }
   }
@@ -1147,7 +1152,9 @@ public:
     app->getCurrentXsheet()->notifyXsheetChanged();
   }
 
-  int getSize() const override { return sizeof *this; }
+  int getSize() const override {
+    return sizeof *this + m_shapeTweens.memorySize();
+  }
 
   QString getHistoryString() override {
     return QObject::tr("Expose Level  %1")
