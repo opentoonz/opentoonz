@@ -43,6 +43,7 @@
 #include "toonz/scenefx.h"
 #include "toonz/preferences.h"
 #include "toonz/navigationtags.h"
+#include "toonz/tshapetween.h"
 
 // TnzQt includes
 #include "toonzqt/tselectionhandle.h"
@@ -250,6 +251,7 @@ class RemoveSceneFrameUndo final : public InsertSceneFrameUndo {
   std::vector<TXshCell> m_cells;
   std::vector<TStageObject::Keyframe> m_keyframes;
   NavigationTags::Tag m_tag;
+  ShapeTweens::ColumnSnapshot m_shapeTweens;
 
 public:
   RemoveSceneFrameUndo(int frame) : InsertSceneFrameUndo(frame) {
@@ -257,6 +259,7 @@ public:
 
     TXsheet *xsh  = TApp::instance()->getCurrentXsheet()->getXsheet();
     int colsCount = xsh->getColumnCount();
+    m_shapeTweens.capture(xsh, 0, colsCount - 1);
 
     m_cells.resize(colsCount);
     m_keyframes.resize(colsCount + 1);
@@ -309,12 +312,13 @@ public:
     if (m_tag.m_frame != -1)
       xsh->getNavigationTags()->addTag(m_tag.m_frame, m_tag.m_label);
 
+    m_shapeTweens.restore(xsh);
     TApp::instance()->getCurrentScene()->setDirtyFlag(true);
     TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
   }
 
   int getSize() const override {
-    return 10 << 10;
+    return (10 << 10) + m_shapeTweens.memorySize();
   }  // Gave up exact calculation. Say ~ 10 kB?
 
   QString getHistoryString() override {

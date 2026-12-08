@@ -29,6 +29,7 @@ class CellsMover {
   // shape tweens lying within those blocks, per column, which travel with them
   typedef std::vector<std::vector<TShapeTween>> BlockTweens;
   BlockTweens m_tweens, m_oldTweens;
+  ShapeTweens::ColumnSnapshot m_sourceShapeTweens, m_oldShapeTweens;
   // columns data of the moved cells
   StageObjectsData *m_columnsData;
 
@@ -90,8 +91,11 @@ public:
   void saveCells();
   void moveCells(const TPoint &pos) const;
   void moveCells() const { moveCells(m_pos); }
-  void undoMoveCells(const TPoint &pos) const;
+  void undoMoveCells(const TPoint &pos,
+                     bool restoreDestinationTweens = true) const;
   void undoMoveCells() const { undoMoveCells(m_pos); }
+  void restoreSourceShapeTweens() const;
+  int shapeTweenMemorySize() const;
   bool canMoveCells(const TPoint &pos);
 
   void restoreColumns(int c) const;

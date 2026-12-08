@@ -296,17 +296,17 @@ class DeleteCellsUndo final : public TUndo {
 
   bool m_doShift;  // whether clear cell or remove and shift cells up
   bool m_containsSoundColumn;
+  ShapeTweens::ColumnSnapshot m_tweensBefore;
 
 public:
-  DeleteCellsUndo(TCellSelection *selection, TCellData *data, bool doShift)
+  DeleteCellsUndo(int r0, int c0, int r1, int c1, TCellData *data,
+                  bool doShift)
       : m_data(data), m_doShift(doShift), m_containsSoundColumn(false) {
-    int r0, c0, r1, c1;
-    selection->getSelectedCells(r0, c0, r1, c1);
-    if (c0 < 0) c0 = 0;  // Ignore camera column
     m_selection = new TCellSelection();
     m_selection->selectCells(r0, c0, r1, c1);
 
     TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+    m_tweensBefore.capture(xsh, c0, c1);
     for (int c = c0; c <= c1; c++) {
       TXshColumn *column = xsh->getColumn(c);
       if (column && column->getSoundColumn()) {
@@ -326,6 +326,7 @@ public:
 
     // insert cells if the delete operation had shifted cells up
     pasteCellsWithoutUndo(m_data, r0, c0, r1, c1, m_doShift, false);
+    m_tweensBefore.restore(xsh);
     TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
     if (m_containsSoundColumn)
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
@@ -340,7 +341,9 @@ public:
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_tweensBefore.memorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Delete Cells"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -359,6 +362,7 @@ class CutCellsUndo final : public TUndo {
   TCellData *m_data;
 
   bool m_containsSoundColumn;
+  ShapeTweens::ColumnSnapshot m_tweensBefore;
 
 public:
   CutCellsUndo(TCellSelection *selection)
@@ -374,6 +378,7 @@ public:
     m_data       = new TCellData();
     TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
     m_data->setCells(xsh, r0, c0, r1, c1);
+    m_tweensBefore.capture(xsh, c0, c1);
 
     for (int c = c0; c <= c1; c++) {
       TXshColumn *column = xsh->getColumn(c);
@@ -394,6 +399,7 @@ public:
     m_selection->getSelectedCells(r0, c0, r1, c1);
 
     pasteCellsWithoutUndo(m_data, r0, c0, r1, c1, true);
+    m_tweensBefore.restore(TApp::instance()->getCurrentXsheet()->getXsheet());
     TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
     if (m_containsSoundColumn)
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
@@ -413,7 +419,9 @@ public:
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_tweensBefore.memorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Cut Cells"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -2681,7 +2689,7 @@ void TCellSelection::deleteCells(bool withShift) {
 
   // Use unique_ptr to prevent memory leak in case of early return
   std::unique_ptr<DeleteCellsUndo> undo(
-      new DeleteCellsUndo(new TCellSelection(m_range), data, withShift));
+      new DeleteCellsUndo(r0, c0, r1, c1, data, withShift));
 
   deleteCellsWithoutUndo(r0, c0, r1, c1, withShift);
 

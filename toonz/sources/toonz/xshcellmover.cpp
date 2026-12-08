@@ -73,6 +73,10 @@ void CellsMover::start(int r0, int c0, int r1, int c1, int qualifiers,
   m_qualifiers = qualifiers;
   m_cells.resize(m_rowCount * m_colCount, TXshCell());
   m_oldCells.resize(m_rowCount * m_colCount, TXshCell());
+  TXsheet *xsh = getXsheet();
+  m_sourceShapeTweens = ShapeTweens::ColumnSnapshot();
+  m_sourceShapeTweens.capture(xsh, c0, c1);
+  m_oldShapeTweens = ShapeTweens::ColumnSnapshot();
   getCells(m_cells, m_tweens, r0, c0);
   getColumnsData(c0, c1);
 
@@ -182,6 +186,8 @@ void CellsMover::saveCells() {
     r = m_pos.x;
     c = m_pos.y;
   }
+  m_oldShapeTweens = ShapeTweens::ColumnSnapshot();
+  m_oldShapeTweens.capture(getXsheet(), c, c + m_colCount - 1);
   getCells(m_oldCells, m_oldTweens, r, c);
 }
 
@@ -238,7 +244,8 @@ void CellsMover::moveCells(const TPoint &pos) const {
   }
 }
 
-void CellsMover::undoMoveCells(const TPoint &pos) const {
+void CellsMover::undoMoveCells(const TPoint &pos,
+                               bool restoreDestinationTweens) const {
   TXsheet *xsh = getXsheet();
   int r        = pos.y;
   int c        = pos.x;
@@ -276,6 +283,7 @@ void CellsMover::undoMoveCells(const TPoint &pos) const {
             column->getLevelColumn()->setShapeTweens(m_implicitTweens[infoId]);
           infoId++;
         }
+        if (restoreDestinationTweens) m_oldShapeTweens.restore(xsh);
         return;
       }
     }
@@ -290,6 +298,15 @@ void CellsMover::undoMoveCells(const TPoint &pos) const {
     }
     if (m_qualifiers & eOverwriteCells) setCells(m_oldCells, m_oldTweens, r, c);
   }
+  if (restoreDestinationTweens) m_oldShapeTweens.restore(xsh);
+}
+
+void CellsMover::restoreSourceShapeTweens() const {
+  m_sourceShapeTweens.restore(getXsheet());
+}
+
+int CellsMover::shapeTweenMemorySize() const {
+  return m_sourceShapeTweens.memorySize() + m_oldShapeTweens.memorySize();
 }
 
 bool CellsMover::canMoveCells(const TPoint &pos) {
@@ -442,6 +459,7 @@ public:
         const TPoint useStart(rStart, cStart);
         m_cellsMover.moveCells(useStart);
       }
+      m_cellsMover.restoreSourceShapeTweens();
     }
     TApp::instance()->getCurrentXsheet()->getXsheet()->updateFrameCount();
     TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
@@ -464,7 +482,7 @@ public:
 
     if ((m_cellsMover.getQualifiers() & CellsMover::eCopyCells) == 0 &&
         (m_cellsMover.getQualifiers() & CellsMover::eOverwriteCells) == 0)
-      m_cellsMover.undoMoveCells(m_cellsMover.getStartPos());
+      m_cellsMover.undoMoveCells(m_cellsMover.getStartPos(), false);
     if (m_cellsMover.getQualifiers() &
         CellsMover::eOverwriteCells) {  // rimuove le celle vecchie
       int c, ra = m_cellsMover.getStartPos().y,
@@ -487,7 +505,9 @@ public:
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_cellsMover.shapeTweenMemorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Move Level"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -617,6 +637,7 @@ void LevelMoverTool::onClick(const QMouseEvent *e) {
   m_moved = true;
   if (m_qualifiers & CellsMover::eCopyCells) {
     if (m_qualifiers & CellsMover::eInsertCells) {
+      cellsMover->saveCells();
       cellsMover->moveCells();
       m_moved = true;
     } else
@@ -746,6 +767,7 @@ void LevelMoverTool::onCellChange(int row, int col) {
     cellsMover->moveCells();
     m_moved = true;
   } else {
+    cellsMover->saveCells();
     cellsMover->moveCells();
   }
 
@@ -784,6 +806,13 @@ void LevelMoverTool::onRelease(const CellPosition &pos) {
                       m_qualifiers & CellsMover::eInsertCells;
   if (m_lastPos != m_startPos || copyInserted)
     TUndoManager::manager()->add(m_undo);
+  else {
+    cellMover->restoreSourceShapeTweens();
+    TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+    if (cellMover->getColumnTypeFromCell(0) == TXshColumn::eSoundType)
+      TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
+    delete m_undo;
+  }
   m_undo = 0;
 
   if (!getViewer()->orientation()->isVerticalTimeline())

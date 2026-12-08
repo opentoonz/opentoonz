@@ -34,6 +34,7 @@
 #include "toonz/childstack.h"
 #include "toonz/tframehandle.h"
 #include "toonz/tcolumnhandle.h"
+#include "toonz/tshapetween.h"
 
 // TnzCore includes
 #include "tsystem.h"
@@ -169,18 +170,24 @@ namespace {
 class IncrementUndo final : public TUndo {
   int m_r0, m_c0, m_r1, m_c1;
   mutable std::vector<std::pair<TRect, TXshCell>> m_undoCells;
+  ShapeTweens::ColumnSnapshot m_shapeTweens;
 
 public:
   mutable bool m_ok;
 
 public:
   IncrementUndo(int r0, int c0, int r1, int c1)
-      : m_r0(r0), m_c0(c0), m_r1(r1), m_c1(c1), m_ok(true) {}
+      : m_r0(r0), m_c0(c0), m_r1(r1), m_c1(c1), m_ok(true) {
+    TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+    m_shapeTweens.capture(xsh, c0, c1);
+  }
 
   void redo() const override;
   void undo() const override;
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_shapeTweens.memorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Autoexpose"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -219,6 +226,7 @@ void IncrementUndo::undo() const {
     }
   }
 
+  m_shapeTweens.restore(xsh);
   TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
   TApp::instance()->getCurrentScene()->setDirtyFlag(true);
 }
@@ -459,6 +467,7 @@ class EachUndo final : public TUndo {
   int m_newRows;
 
   std::unique_ptr<TXshCell[]> m_cells;
+  ShapeTweens::ColumnSnapshot m_shapeTweens;
 
 public:
   EachUndo(int r0, int c0, int r1, int c1, int each);
@@ -466,7 +475,9 @@ public:
   void redo() const override;
   void undo() const override;
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_shapeTweens.memorySize();
+  }
 
   QString getHistoryString() override {
     return QObject::tr("Each %1").arg(QString::number(m_each));
@@ -490,11 +501,12 @@ EachUndo::EachUndo(int r0, int c0, int r1, int c1, int each)
   assert(m_rowsCount > 0 && m_colsCount > 0 && each > 0);
   assert(m_cells);
 
+  TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+  m_shapeTweens.capture(xsh, c0, c1);
   int k = 0;
   for (int r = r0; r <= r1; ++r)
     for (int c = c0; c <= c1; ++c)
-      m_cells[k++] =
-          TApp::instance()->getCurrentXsheet()->getXsheet()->getCell(r, c);
+      m_cells[k++] = xsh->getCell(r, c);
 }
 
 //-----------------------------------------------------------------------------
@@ -530,6 +542,7 @@ void EachUndo::undo() const {
       k++;
     }
 
+  m_shapeTweens.restore(xsh);
   app->getCurrentXsheet()->notifyXsheetChanged();
   app->getCurrentScene()->setDirtyFlag(true);
 }
@@ -909,6 +922,7 @@ class ResetStepUndo final : public TUndo {
 
   std::unique_ptr<TXshCell[]> m_cells;
   QMap<int, int> m_insertedCells;  //!< Count of inserted cells, by column
+  ShapeTweens::ColumnSnapshot m_shapeTweens;
 
 public:
   ResetStepUndo(int r0, int c0, int r1, int c1);
@@ -916,7 +930,9 @@ public:
   void redo() const override;
   void undo() const override;
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_shapeTweens.memorySize();
+  }
 };
 
 //-----------------------------------------------------------------------------
@@ -933,6 +949,7 @@ ResetStepUndo::ResetStepUndo(int r0, int c0, int r1, int c1)
   assert(m_cells);
 
   TApp *app = TApp::instance();
+  m_shapeTweens.capture(app->getCurrentXsheet()->getXsheet(), c0, c1);
 
   int k = 0;
   for (int c = c0; c <= c1; ++c) {
@@ -978,6 +995,7 @@ void ResetStepUndo::undo() const {
     for (int r = m_r0; r <= m_r1; ++r) xsh->setCell(r, c, m_cells[k++]);
   }
 
+  m_shapeTweens.restore(xsh);
   app->getCurrentXsheet()->notifyXsheetChanged();
   TApp::instance()->getCurrentScene()->setDirtyFlag(true);
 }
@@ -1008,6 +1026,7 @@ class IncreaseStepUndo final : public TUndo {
 
   std::unique_ptr<TXshCell[]> m_cells;
   QMap<int, int> m_insertedCells;
+  ShapeTweens::ColumnSnapshot m_shapeTweens;
 
 public:
   mutable int m_newR1;  //!< r1 updated by TXsheet::increaseStepCells()
@@ -1018,7 +1037,9 @@ public:
   void redo() const override;
   void undo() const override;
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_shapeTweens.memorySize();
+  }
 };
 
 //-----------------------------------------------------------------------------
@@ -1034,14 +1055,15 @@ IncreaseStepUndo::IncreaseStepUndo(int r0, int c0, int r1, int c1)
     , m_newR1(m_r1) {
   assert(m_cells);
 
+  TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+  m_shapeTweens.capture(xsh, c0, c1);
   int k = 0;
   for (int c = c0; c <= c1; ++c) {
     TXshCell prevCell;
     m_insertedCells[c] = 0;
 
     for (int r = r0; r <= r1; ++r) {
-      const TXshCell &cell =
-          TApp::instance()->getCurrentXsheet()->getXsheet()->getCell(r, c);
+      const TXshCell &cell = xsh->getCell(r, c);
       m_cells[k++] = cell;
 
       if (prevCell != cell) {
@@ -1077,6 +1099,7 @@ void IncreaseStepUndo::undo() const {
     for (int r = m_r0; r <= m_r1; ++r) xsh->setCell(r, c, m_cells[k++]);
   }
 
+  m_shapeTweens.restore(xsh);
   app->getCurrentXsheet()->notifyXsheetChanged();
   TApp::instance()->getCurrentScene()->setDirtyFlag(true);
 }
@@ -1124,6 +1147,7 @@ class DecreaseStepUndo final : public TUndo {
 
   std::unique_ptr<TXshCell[]> m_cells;
   QMap<int, int> m_removedCells;
+  ShapeTweens::ColumnSnapshot m_shapeTweens;
 
 public:
   mutable int m_newR1;  //!< r1 updated by TXsheet::decreaseStepCells()
@@ -1134,7 +1158,9 @@ public:
   void redo() const override;
   void undo() const override;
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_shapeTweens.memorySize();
+  }
 };
 
 //-----------------------------------------------------------------------------
@@ -1150,18 +1176,18 @@ DecreaseStepUndo::DecreaseStepUndo(int r0, int c0, int r1, int c1)
     , m_newR1(m_r1) {
   assert(m_cells);
 
+  TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+  m_shapeTweens.capture(xsh, c0, c1);
   int k = 0;
   for (int c = c0; c <= c1; ++c) {
-    TXshCell prevCell =
-        TApp::instance()->getCurrentXsheet()->getXsheet()->getCell(r0, c);
+    TXshCell prevCell = xsh->getCell(r0, c);
     m_removedCells[c] = 0;
 
     bool removed = false;
     m_cells[k++] = prevCell;
 
     for (int r = r0 + 1; r <= r1; ++r) {
-      const TXshCell &cell =
-          TApp::instance()->getCurrentXsheet()->getXsheet()->getCell(r, c);
+      const TXshCell &cell = xsh->getCell(r, c);
       m_cells[k++] = cell;
 
       if (prevCell == cell) {
@@ -1202,6 +1228,7 @@ void DecreaseStepUndo::undo() const {
     for (int r = m_r0; r <= m_r1; ++r) xsh->setCell(r, c, m_cells[k++]);
   }
 
+  m_shapeTweens.restore(xsh);
   app->getCurrentXsheet()->notifyXsheetChanged();
   app->getCurrentScene()->setDirtyFlag(true);
 }

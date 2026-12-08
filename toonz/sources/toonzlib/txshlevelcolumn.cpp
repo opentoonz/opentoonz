@@ -194,35 +194,20 @@ void TXshLevelColumn::addShapeTweensAt(int row,
 
 void TXshLevelColumn::insertEmptyCells(int row, int rowCount) {
   TXshCellColumn::insertEmptyCells(row, rowCount);
-  // Inserting back removed cells restores what their removal lost
-  for (size_t i = m_tweenRemovals.size(); i-- > 0;) {
-    const TweenRemoval &removal = m_tweenRemovals[i];
-    if (removal.row == row && removal.rowCount == rowCount &&
-        removal.after == m_shapeTweens) {
-      m_shapeTweens = removal.before;
-      m_tweenRemovals.erase(m_tweenRemovals.begin() + i, m_tweenRemovals.end());
-      return;
-    }
-  }
-  m_shapeTweens = TShapeTween::withRowsInserted(m_shapeTweens, row, rowCount);
+  if (!m_shapeTweens.empty() && rowCount > 0 &&
+      row <= m_shapeTweens.back().m_endRow)
+    m_shapeTweens =
+        TShapeTween::withRowsInserted(std::move(m_shapeTweens), row, rowCount);
 }
 
 //-----------------------------------------------------------------------------
 
 void TXshLevelColumn::removeCells(int row, int rowCount) {
   TXshCellColumn::removeCells(row, rowCount);
-  if (m_shapeTweens.empty() || rowCount <= 0) return;
-
-  TweenRemoval removal = {
-      row, rowCount, m_shapeTweens,
-      TShapeTween::withRowsRemoved(m_shapeTweens, row, rowCount)};
-  m_shapeTweens = removal.after;
-  if (TShapeTween::withRowsInserted(removal.after, row, rowCount) !=
-      removal.before) {
-    if (m_tweenRemovals.size() >= 256)
-      m_tweenRemovals.erase(m_tweenRemovals.begin());
-    m_tweenRemovals.push_back(removal);
-  }
+  if (!m_shapeTweens.empty() && rowCount > 0 &&
+      row <= m_shapeTweens.back().m_endRow)
+    m_shapeTweens =
+        TShapeTween::withRowsRemoved(m_shapeTweens, row, rowCount);
 }
 
 //-----------------------------------------------------------------------------

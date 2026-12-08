@@ -429,8 +429,10 @@ void tweensFollowInsertedAndRemovedCells() {
   xsh->insertCells(11, 0, 4);
   CHECK(only() == tween);
 
-  // Removing rows inside shrinks the range; putting them back restores the
-  // holds, as undoing a deletion does.
+  // A new insert stretches the range without reviving removed holds. Undo
+  // owns the snapshot that restores them.
+  ShapeTweens::ColumnSnapshot beforeRemoval;
+  beforeRemoval.capture(xsh, 0);
   std::vector<TXshCell> cells(3);
   xsh->getCells(4, 0, 3, cells.data());
   xsh->removeCells(4, 0, 3);
@@ -438,6 +440,8 @@ void tweensFollowInsertedAndRemovedCells() {
   CHECK(ShapeTweens::isValid(column, only()));
   xsh->insertCells(4, 0, 3);
   xsh->setCells(4, 0, 3, cells.data());
+  CHECK(range(2, 10, {3, 7, 9}));
+  beforeRemoval.restore(xsh);
   CHECK(only() == tween);
 
   // Removing key B leaves a broken range which comes back.
@@ -446,6 +450,7 @@ void tweensFollowInsertedAndRemovedCells() {
   CHECK(!ShapeTweens::isValid(column, only()));
   xsh->insertCells(10, 0, 1);
   xsh->setCell(10, 0, b);
+  beforeRemoval.restore(xsh);
   CHECK(only() == tween && ShapeTweens::isValid(column, tween));
 
   // Removing the whole range drops the tween; inserting it back restores it.
@@ -455,11 +460,14 @@ void tweensFollowInsertedAndRemovedCells() {
   CHECK(column->getShapeTweens().empty());
   xsh->insertCells(1, 0, 10);
   xsh->setCells(1, 0, 10, cells.data());
+  CHECK(column->getShapeTweens().empty());
+  beforeRemoval.restore(xsh);
   CHECK(only() == tween);
   // And again after a redo and a second undo.
   xsh->removeCells(1, 0, 10);
   xsh->insertCells(1, 0, 10);
   xsh->setCells(1, 0, 10, cells.data());
+  beforeRemoval.restore(xsh);
   CHECK(only() == tween);
 
   // Tweens travelling with copied cells.

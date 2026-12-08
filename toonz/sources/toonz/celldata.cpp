@@ -131,9 +131,7 @@ bool TCellData::getCells(TXsheet *xsh, int r0, int c0, int &r1, int &c1,
         xsh->setCells(r0, c, m_rowCount, &cells[index * m_rowCount]);
     cellSet = cellSet || columnSet;
 
-    // The pasted cells replace the tweens lying within them (a removal undone
-    // by inserting cells may have restored some), and the shape tweens whose
-    // whole range was copied come with the cells
+    // Replace covered tweens and add the tweens copied with the cells.
     column                       = xsh->getColumn(c);
     TXshLevelColumn *levelColumn = column ? column->getLevelColumn() : nullptr;
     if (columnSet && levelColumn) {

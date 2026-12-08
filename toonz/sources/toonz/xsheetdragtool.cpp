@@ -46,6 +46,7 @@
 #include "toonz/onionskinmask.h"
 #include "toonz/txshsoundcolumn.h"
 #include "toonz/txshsimplelevel.h"
+#include "toonz/tshapetween.h"
 #include "toonz/txshnoteset.h"
 #include "toutputproperties.h"
 #include "toonz/preferences.h"
@@ -330,6 +331,8 @@ class LevelExtenderUndo final : public TUndo {
   int m_rowCount;
   int m_col, m_row, m_deltaRow;
   std::vector<TXshCell> m_cells;  // righe x colonne
+  ShapeTweens::ColumnSnapshot m_shapeTweens;
+  bool m_shapeTweensCaptured = false;
 
   bool m_insert;
   bool m_invert;  // upper-directional
@@ -355,6 +358,10 @@ public:
     m_rowCount = rowCount;
     m_colCount = colCount;
     m_cells.resize(rowCount * colCount, TXshCell());
+    if (!m_shapeTweensCaptured) {
+      m_shapeTweens.capture(xsh, col, col + colCount - 1);
+      m_shapeTweensCaptured = true;
+    }
     int k = 0;
     for (int r = row; r < row + rowCount; r++)
       for (int c = col; c < col + colCount; c++)
@@ -365,6 +372,8 @@ public:
     assert(drow != 0);
     m_deltaRow = drow;
   }
+
+  void restoreShapeTweens(TXsheet *xsh) const { m_shapeTweens.restore(xsh); }
 
   void removeCells() const {
     assert(m_deltaRow != 0);
@@ -452,6 +461,7 @@ public:
     else {
       assert(0);
     }
+    m_shapeTweens.restore(TApp::instance()->getCurrentXsheet()->getXsheet());
     TSelection *selection =
         TApp::instance()->getCurrentSelection()->getSelection();
     if (selection) selection->selectNone();
@@ -478,7 +488,8 @@ public:
   }
 
   int getSize() const override {
-    return sizeof(*this) + sizeof(TXshCell) * m_cells.size();
+    return sizeof(*this) + sizeof(TXshCell) * m_cells.size() +
+           m_shapeTweens.memorySize();
   }
 
   QString getHistoryString() override {
@@ -853,9 +864,13 @@ public:
   void onRelease(const CellPosition &pos) override {
     int row = pos.frame(), col = pos.layer();
     int delta = m_r1 - (m_r0 + m_rowCount - 1);
-    if (delta == 0)
+    if (delta == 0) {
+      m_undo->restoreShapeTweens(getViewer()->getXsheet());
+      TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+      if (m_refreshSound)
+        TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
       delete m_undo;
-    else {
+    } else {
       if (delta > 0)
         m_undo->setCells(getViewer()->getXsheet(), m_r0, m_c0, m_r1 - m_r0 + 1,
                          m_colCount);
