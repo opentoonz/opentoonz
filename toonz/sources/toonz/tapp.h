@@ -100,6 +100,7 @@ class TApp final : public QObject,
 
   bool m_isStarting;
   bool m_isPenCloseToTablet;
+  bool m_updatingXshLevel;  // updateXshLevel() sets the level palette itself
 
 public:
   /*!

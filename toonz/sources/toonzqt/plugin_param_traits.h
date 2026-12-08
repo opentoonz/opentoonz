@@ -659,7 +659,7 @@ inline bool param_read_value_<tpbind_str_t>(TParam *p,
 
   if (len > 0) {
     auto dst = reinterpret_cast<char *>(ptr);
-    strncpy(dst, str.c_str(), len - 1);
+    memcpy(dst, str.c_str(), len - 1);
     dst[len - 1] = '\0';
     osize        = len;
     return true;

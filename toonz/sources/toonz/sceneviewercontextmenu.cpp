@@ -301,7 +301,7 @@ void SceneViewerContextMenu::addEnterGroupCommands(const TPointD &pos) {
       dynamic_cast<StrokeSelection *>(TSelection::getCurrent());
   if (!ss) return;
 
-  for (int i = 0; i < vi->getStrokeCount(); i++) {
+  for (int i = 0; i < (int)vi->getStrokeCount(); i++) {
     if (ss->isSelected(i) && vi->canEnterGroup(i)) {
       m_groupIndexToBeEntered = i;
       addAction(CommandManager::instance()->getAction(MI_EnterGroup));

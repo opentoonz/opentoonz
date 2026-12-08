@@ -637,10 +637,10 @@ bool VersionControl::testSetup() {
   }
 
   // Test if SVN executable exists at specified path
-#ifdef MACOSX
-  if (!path.isEmpty() && !QFile::exists(path + "/svn"))
-#else
+#ifdef _WIN32
   if (!path.isEmpty() && !QFile::exists(path + "/svn.exe"))
+#else
+  if (!path.isEmpty() && !QFile::exists(path + "/svn"))
 #endif
   {
     DVGui::error(tr(
