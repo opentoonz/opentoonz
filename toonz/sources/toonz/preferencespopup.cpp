@@ -1330,6 +1330,7 @@ QString PreferencesPopup::getUIString(PreferencesItemId id) {
       {show0ThickLines, tr("Show Lines with Thickness 0")},
       {regionAntialias, tr("Antialiased Region Boundaries")},
       {rasterizeAntialias, tr("Rasterize Vector with Anti Aliasing")},
+      {inbetweenRetainConnections, tr("Retain stroke connections")},
 
       // Loading
       {importPolicy, tr("Default File Import Behavior:")},
@@ -1708,7 +1709,7 @@ PreferencesPopup::PreferencesPopup()
              << tr("Load/Import") << tr("Saving") << tr("Decoder/Encoder")
              << tr("Drawing") << tr("Tools") << tr("Xsheet") << tr("Onion Skin")
              << tr("Animation") << tr("Auto Lip-Sync") << tr("Colors")
-             << tr("Vector Visualize") << tr("Version Control")
+             << tr("Vector") << tr("Version Control")
              << tr("Touch/Tablet Settings");
 #ifdef _WIN32
   categories << tr("Addons");
@@ -2011,12 +2012,24 @@ QWidget* PreferencesPopup::createVisualizationPage() {
   QGridLayout* lay = new QGridLayout();
   setupLayout(lay);
 
-  insertUI(show0ThickLines, lay);
-  insertUI(regionAntialias, lay);
-  insertUI(rasterizeAntialias, lay);
+  QGridLayout* displayLay = insertGroupBox(tr("Display"), lay);
+  {
+    insertUI(show0ThickLines, displayLay);
+    insertUI(regionAntialias, displayLay);
+    insertUI(rasterizeAntialias, displayLay);
+  }
+  QGridLayout* inbetweenLay = insertGroupBox(tr("Inbetween"), lay);
+  {
+    insertUI(inbetweenRetainConnections, inbetweenLay);
+    getUI<CheckBox*>(inbetweenRetainConnections)
+        ->setToolTip(
+            tr("Retain stroke connections when running the Inbetween "
+               "command."));
+  }
 
   lay->setRowStretch(lay->rowCount(), 1);
   widget->setLayout(lay);
+
   return widget;
 }
 
