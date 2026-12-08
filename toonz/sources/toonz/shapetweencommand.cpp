@@ -7,6 +7,7 @@
 #include "menubarcommandids.h"
 #include "cellselection.h"
 #include "celldata.h"
+#include "cellkeyframedata.h"
 #include "historytypes.h"
 
 // TnzQt includes
@@ -321,8 +322,11 @@ void pasteAsDrawings() {
   TCellSelection *selection = dynamic_cast<TCellSelection *>(
       app->getCurrentSelection()->getSelection());
   QClipboard *clipboard = QApplication::clipboard();
+  const TCellKeyframeData *cellKeyframeData =
+      dynamic_cast<const TCellKeyframeData *>(clipboard->mimeData());
   const TCellData *data =
       dynamic_cast<const TCellData *>(clipboard->mimeData());
+  if (!data && cellKeyframeData) data = cellKeyframeData->getCellData();
   if (!selection || selection->isEmpty()) return;
   if (!data || !data->hasTweens()) {
     DVGui::info(
@@ -330,13 +334,7 @@ void pasteAsDrawings() {
     return;
   }
 
-  // Check the target now: nothing must be baked if the paste is refused.
-  int r0, c0, r1, c1;
-  selection->getSelectedCells(r0, c0, r1, c1);
-  TXsheet *xsh = app->getCurrentXsheet()->getXsheet();
-  if (!data->canChange(xsh, std::max(c0, 0))) return;
-
-  BakedDrawingsUndo *undo = new BakedDrawingsUndo;
+  std::unique_ptr<BakedDrawingsUndo> undo(new BakedDrawingsUndo);
   std::vector<TXshCell> cells;
   std::map<TXshSimpleLevel *, int> lastNumber;
   for (int c = 0; c < data->getColCount(); ++c) {
@@ -377,22 +375,13 @@ void pasteAsDrawings() {
   }
 
   // The cells were gathered column by column, as TCellData stores them
-  TCellData *bakedData = data->clone();
+  std::unique_ptr<TCellData> bakedData(data->clone());
   bakedData->replaceCells(cells);
   bakedData->clearTweens();
 
-  QMimeData *previous = cloneData(clipboard->mimeData());
-  TUndoManager::manager()->beginBlock();
-  if (undo->isEmpty())
-    delete undo;
-  else {
-    undo->redo();
-    TUndoManager::manager()->add(undo);
-  }
-  clipboard->setMimeData(bakedData, QClipboard::Clipboard);
-  selection->pasteCells();
-  TUndoManager::manager()->endBlock();
-  clipboard->setMimeData(previous, QClipboard::Clipboard);
+  std::unique_ptr<TUndo> additionalUndo;
+  if (!undo->isEmpty()) additionalUndo.reset(undo.release());
+  selection->pasteCellData(bakedData.get(), additionalUndo);
 }
 
 }  // namespace

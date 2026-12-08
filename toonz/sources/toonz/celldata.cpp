@@ -127,14 +127,16 @@ bool TCellData::getCells(TXsheet *xsh, int r0, int c0, int &r1, int &c1,
 
     // inserisco le celle
     if (insert) xsh->insertCells(r0, c, m_rowCount);
-    cellSet = xsh->setCells(r0, c, m_rowCount, &cells[index * m_rowCount]);
+    bool columnSet =
+        xsh->setCells(r0, c, m_rowCount, &cells[index * m_rowCount]);
+    cellSet = cellSet || columnSet;
 
     // The pasted cells replace the tweens lying within them (a removal undone
     // by inserting cells may have restored some), and the shape tweens whose
     // whole range was copied come with the cells
     column                       = xsh->getColumn(c);
     TXshLevelColumn *levelColumn = column ? column->getLevelColumn() : nullptr;
-    if (cellSet && levelColumn) {
+    if (columnSet && levelColumn) {
       levelColumn->removeShapeTweensWithin(r0, m_rowCount);
       std::vector<TShapeTween> whole;
       if (index < (int)m_tweens.size())

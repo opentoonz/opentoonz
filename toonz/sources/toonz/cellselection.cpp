@@ -1477,6 +1477,105 @@ void getLevelSetFromData(const TCellData *cellData,
   }
 }
 
+// Paste cells with the same preflight and undo setup for clipboard and staged
+// drawing data. additionalUndo is already staged and is transferred only after
+// the cell write succeeds.
+bool pasteCellDataImpl(TCellSelection *selection, const TCellData *cellData,
+                       int &r0, int &c0, int &r1, int &c1, bool &initUndo,
+                       bool rejectLockedDestinations,
+                       std::unique_ptr<TUndo> &additionalUndo) {
+  if (!selection || !cellData || selection->isEmpty()) return false;
+  if (cellData->getCellCount() == 0) {
+    DVGui::error(QObject::tr("No data to paste."));
+    return false;
+  }
+
+  XsheetViewer *viewer = TApp::instance()->getCurrentXsheetViewer();
+  if (viewer && !viewer->orientation()->isVerticalTimeline()) {
+    int cAdj = cellData->getColCount() - 1;
+    c0 -= cAdj;
+    c1 -= cAdj;
+  }
+  if (r0 < 0 || c0 < 0) return false;
+
+  int oldR0 = r0, oldC0 = c0, oldR1 = r1, oldC1 = c1;
+  TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+  if (rejectLockedDestinations) {
+    for (int c = c0; c < c0 + cellData->getColCount(); ++c) {
+      TXshColumn *column = xsh->getColumn(c);
+      if (column && column->isLocked()) return false;
+    }
+  }
+  if (!cellData->canChange(xsh, c0)) return false;
+
+  for (int i = 0; i < cellData->getCellCount(); ++i) {
+    if (!xsh->checkCircularReferences(cellData->getCell(i))) continue;
+    DVGui::error(QObject::tr(
+        "It is not possible to paste the cells: there is a circular "
+        "reference."));
+    return false;
+  }
+
+  std::map<int, std::string> emptyColumnNames;
+  if (Preferences::instance()->isLinkColumnNameWithLevelEnabled()) {
+    for (int c = c0; c < c0 + cellData->getColCount(); ++c) {
+      TXshColumn *column = xsh->getColumn(c);
+      if (!column || column->isEmpty()) {
+        if (!xsh->getStageObject(TStageObjectId::ColumnId(c))
+                 ->hasSpecifiedName())
+          emptyColumnNames[c] = "";
+        else
+          emptyColumnNames[c] =
+              xsh->getStageObject(TStageObjectId::ColumnId(c))->getName();
+      }
+    }
+  }
+
+  bool isPaste = pasteCellsWithoutUndo(cellData, r0, c0, r1, c1);
+
+  TCellSelection *cellSelection = dynamic_cast<TCellSelection *>(
+      TApp::instance()->getCurrentSelection()->getSelection());
+  if (cellSelection) cellSelection->selectCells(r0, c0, r1, c1);
+
+  std::vector<bool> areColumnsEmpty;
+  bool containsSoundColumn = false;
+  for (int c = c0; c <= c1; ++c) {
+    TXshColumn *column = xsh->getColumn(c);
+    if (!column) {
+      areColumnsEmpty.push_back(false);
+      continue;
+    }
+    if (!containsSoundColumn && column->getSoundColumn())
+      containsSoundColumn = true;
+    int newCr0, newCr1;
+    column->getRange(newCr0, newCr1);
+    areColumnsEmpty.push_back(column->isEmpty() ||
+                              (newCr0 == r0 && newCr1 == r1));
+  }
+  if (!isPaste) return false;
+
+  if (!initUndo) {
+    TUndoManager::manager()->beginBlock();
+    initUndo = true;
+  }
+
+  std::set<TXshLevel *> pastedLevels;
+  getLevelSetFromData(cellData, pastedLevels);
+  LevelCmd::addMissingLevelsToCast(pastedLevels);
+
+  if (additionalUndo) {
+    additionalUndo->redo();
+    TUndoManager::manager()->add(additionalUndo.release());
+  }
+  TUndoManager::manager()->add(new PasteCellsUndo(
+      r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, areColumnsEmpty,
+      containsSoundColumn, emptyColumnNames));
+  TApp::instance()->getCurrentScene()->setDirtyFlag(true);
+  if (containsSoundColumn)
+    TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
+  return true;
+}
+
 }  // namespace
 //-----------------------------------------------------------------------------
 
@@ -1849,6 +1948,20 @@ void TCellSelection::doPaste() {
 
 //-----------------------------------------------------------------------------
 
+bool TCellSelection::pasteCellData(
+    const TCellData *cellData, std::unique_ptr<TUndo> &additionalUndo) {
+  int r0, c0, r1, c1;
+  getSelectedCells(r0, c0, r1, c1);
+  bool initUndo = false;
+  bool pasted = pasteCellDataImpl(this, cellData, r0, c0, r1, c1, initUndo,
+                                  true, additionalUndo);
+  if (pasted) TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+  if (initUndo) TUndoManager::manager()->endBlock();
+  return pasted;
+}
+
+//-----------------------------------------------------------------------------
+
 void TCellSelection::pasteCells() {
   int r0, c0, r1, c1;
   getSelectedCells(r0, c0, r1, c1);
@@ -1871,95 +1984,10 @@ void TCellSelection::pasteCells() {
   const TCellData *cellData = dynamic_cast<const TCellData *>(mimeData);
   if (!cellData && cellKeyframeData) cellData = cellKeyframeData->getCellData();
   if (cellData) {
-    if (isEmpty())  // If the cell selection is empty, return.
+    std::unique_ptr<TUndo> noAdditionalUndo;
+    if (!pasteCellDataImpl(this, cellData, r0, c0, r1, c1, initUndo, false,
+                           noAdditionalUndo))
       return;
-
-    if (cellData->getCellCount() == 0) {
-      DVGui::error(QObject::tr("No data to paste."));
-      return;
-    }
-
-    if (viewer && !viewer->orientation()->isVerticalTimeline()) {
-      int cAdj = cellData->getColCount() - 1;
-      c0 -= cAdj;
-      c1 -= cAdj;
-    }
-
-    int oldR0 = r0;
-    int oldC0 = c0;
-    int oldR1 = r1;
-    int oldC1 = c1;
-    if (!cellData->canChange(xsh, c0)) return;
-
-    // Check Circular References
-    int i;
-    for (i = 0; i < cellData->getCellCount(); i++) {
-      if (!xsh->checkCircularReferences(cellData->getCell(i))) continue;
-      DVGui::error(
-          QObject::tr("It is not possible to paste the cells: there is a "
-                      "circular reference."));
-      return;
-    }
-
-    // pasting cells may change empty column names. So keep old column names for
-    // undo
-    std::map<int, std::string> emptyColumnNames;
-    if (Preferences::instance()->isLinkColumnNameWithLevelEnabled()) {
-      for (int c = c0; c < c0 + cellData->getColCount(); c++) {
-        TXshColumn *column = xsh->getColumn(c);
-        if (!column || column->isEmpty()) {
-          if (!xsh->getStageObject(TStageObjectId::ColumnId(c))
-                   ->hasSpecifiedName())
-            emptyColumnNames[c] = "";
-          else
-            emptyColumnNames[c] =
-                xsh->getStageObject(TStageObjectId::ColumnId(c))->getName();
-        }
-      }
-    }
-
-    bool isPaste = pasteCellsWithoutUndo(cellData, r0, c0, r1, c1);
-
-    // If the current selection is TCellSelection, select the pasted cells
-    TCellSelection *cellSelection = dynamic_cast<TCellSelection *>(
-        TApp::instance()->getCurrentSelection()->getSelection());
-    if (cellSelection) cellSelection->selectCells(r0, c0, r1, c1);
-
-    // Check if the columns were empty before the paste
-    // n.b. must do this after paste to get the correct column range
-    std::vector<bool> areColumnsEmpty;
-    bool containsSoundColumn = false;
-    int c;
-    for (c = c0; c <= c1; c++) {
-      TXshColumn *column = xsh->getColumn(c);
-      if (!column) {
-        areColumnsEmpty.push_back(false);
-        continue;
-      }
-      if (!containsSoundColumn && column->getSoundColumn())
-        containsSoundColumn = true;
-      int newCr0, newCr1;
-      column->getRange(newCr0, newCr1);
-      areColumnsEmpty.push_back(!column || column->isEmpty() ||
-                                (newCr0 == r0 && newCr1 == r1));
-    }
-    if (!isPaste) return;
-
-    initUndo = true;
-    TUndoManager::manager()->beginBlock();
-
-    // make sure that the pasting levels are registered in the scene cast
-    // it may rename the level if there is another level with the same name
-    std::set<TXshLevel *> pastedLevels;
-    getLevelSetFromData(cellData, pastedLevels);
-    LevelCmd::addMissingLevelsToCast(pastedLevels);
-
-    TUndoManager::manager()->add(new PasteCellsUndo(
-        r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, areColumnsEmpty,
-        containsSoundColumn, emptyColumnNames));
-    TApp::instance()->getCurrentScene()->setDirtyFlag(true);
-    if (containsSoundColumn)
-      TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
   const TKeyframeData *keyframeData =

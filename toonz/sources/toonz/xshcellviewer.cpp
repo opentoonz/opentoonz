@@ -16,6 +16,7 @@
 #include "columnselection.h"
 #include "orientation.h"
 #include "celldata.h"
+#include "cellkeyframedata.h"
 #include "shapetweencommand.h"
 #include "toonz/txshlevelcolumn.h"
 
@@ -4095,8 +4096,12 @@ void CellArea::createCellMenu(QMenu &menu, bool isCellSelected, TXshCell cell,
       if (!soundTextCellsSelected) {
         pasteSpecialMenu->addAction(cmdManager->getAction(MI_PasteDuplicate));
       }
-      const TCellData *clipboardCells = dynamic_cast<const TCellData *>(
-          QApplication::clipboard()->mimeData());
+      const QMimeData *clipboard = QApplication::clipboard()->mimeData();
+      const TCellData *clipboardCells =
+          dynamic_cast<const TCellData *>(clipboard);
+      if (const auto *withKeys =
+              dynamic_cast<const TCellKeyframeData *>(clipboard))
+        clipboardCells = withKeys->getCellData();
       if (clipboardCells && clipboardCells->hasTweens())
         pasteSpecialMenu->addAction(cmdManager->getAction(MI_PasteAsDrawings));
     }
