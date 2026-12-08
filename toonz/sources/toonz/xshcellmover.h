@@ -26,9 +26,11 @@ class CellsMover {
   TPoint m_pos, m_startPos;
   // moved cells and cells currently overwritten
   std::vector<TXshCell> m_cells, m_oldCells;
-  // shape tweens lying within those blocks, per column, which travel with them
+  // shape tweens lying within the moved cells, per column, which travel with
+  // them
   typedef std::vector<std::vector<TShapeTween>> BlockTweens;
-  BlockTweens m_tweens, m_oldTweens;
+  BlockTweens m_tweens;
+  // tweens of the source and destination columns before the move, for undo
   ShapeTweens::ColumnSnapshot m_sourceShapeTweens, m_oldShapeTweens;
   // columns data of the moved cells
   StageObjectsData *m_columnsData;
@@ -46,7 +48,8 @@ class CellsMover {
   TXsheet *getXsheet() const;
 
   // cells[] <- xhseet (all the cells block; cells are stored column by column)
-  void getCells(std::vector<TXshCell> &cells, BlockTweens &tweens, int r,
+  // and, unless null, the tweens lying within the block
+  void getCells(std::vector<TXshCell> &cells, BlockTweens *tweens, int r,
                 int c) const;
 
   // cells[] -> xsheet (possibly inserting, according to m_qualifiers)

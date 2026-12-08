@@ -91,7 +91,8 @@ public:
 
 namespace ShapeTweens {
 
-//! Saves the tweens in affected columns before an undoable cell edit.
+//! Saves the tweens of the columns an undoable cell edit changes. Restoring
+//! gives each column back exactly the tweens it had.
 class DVAPI ColumnSnapshot {
   struct Entry {
     int column;
@@ -138,8 +139,9 @@ DVAPI std::string getFrameAlias(const TXshLevelColumn *column, int row);
 //! the viewers should be redrawn once the drag ends.
 DVAPI bool setEditing(bool on);
 
-//! Reuses key signatures and range checks within a synchronous pass on one
-//! thread. The pass must keep the drawings and exposures fixed.
+//! While one is open on a thread, the keys' signatures are worked out there
+//! once rather than for each frame looked up. For a pass that shows many
+//! frames and edits no drawing, like drawing a viewer.
 class DVAPI KeyScope {
 public:
   KeyScope();

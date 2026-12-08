@@ -77,7 +77,7 @@ void CellsMover::start(int r0, int c0, int r1, int c1, int qualifiers,
   m_sourceShapeTweens = ShapeTweens::ColumnSnapshot();
   m_sourceShapeTweens.capture(xsh, c0, c1);
   m_oldShapeTweens = ShapeTweens::ColumnSnapshot();
-  getCells(m_cells, m_tweens, r0, c0);
+  getCells(m_cells, &m_tweens, r0, c0);
   getColumnsData(c0, c1);
 
   if (m_qualifiers & eInsertCells && !(m_qualifiers & eOverwriteCells))
@@ -142,17 +142,18 @@ void CellsMover::getImplicitCellInfo() {
 // cells <- xsheet
 //
 
-void CellsMover::getCells(std::vector<TXshCell> &cells, BlockTweens &tweens,
+void CellsMover::getCells(std::vector<TXshCell> &cells, BlockTweens *tweens,
                           int r, int c) const {
   for (int i = 0; i < (int)cells.size(); i++) cells[i] = TXshCell();
-  tweens.assign(m_colCount, std::vector<TShapeTween>());
+  if (tweens) tweens->assign(m_colCount, std::vector<TShapeTween>());
   TXsheet *xsh = getXsheet();
   for (int i = 0; i < m_colCount; i++) {
     TXshColumn *column = xsh->getColumn(c + i);
     if (column && column->isLocked()) continue;
     xsh->getCells(r, c + i, m_rowCount, &cells[m_rowCount * i]);
-    if (column && column->getLevelColumn())
-      tweens[i] = column->getLevelColumn()->getShapeTweensWithin(r, m_rowCount);
+    if (tweens && column && column->getLevelColumn())
+      (*tweens)[i] =
+          column->getLevelColumn()->getShapeTweensWithin(r, m_rowCount);
   }
 }
 
@@ -188,7 +189,7 @@ void CellsMover::saveCells() {
   }
   m_oldShapeTweens = ShapeTweens::ColumnSnapshot();
   m_oldShapeTweens.capture(getXsheet(), c, c + m_colCount - 1);
-  getCells(m_oldCells, m_oldTweens, r, c);
+  getCells(m_oldCells, nullptr, r, c);
 }
 
 //
@@ -296,7 +297,9 @@ void CellsMover::undoMoveCells(const TPoint &pos,
         column->getLevelColumn()->removeShapeTweensWithin(r, m_rowCount);
       xsh->clearCells(r, c + i, m_rowCount);
     }
-    if (m_qualifiers & eOverwriteCells) setCells(m_oldCells, m_oldTweens, r, c);
+    // The destination snapshot below restores the overwritten cells' tweens
+    if (m_qualifiers & eOverwriteCells)
+      setCells(m_oldCells, BlockTweens(), r, c);
   }
   if (restoreDestinationTweens) m_oldShapeTweens.restore(xsh);
 }

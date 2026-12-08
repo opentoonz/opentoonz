@@ -957,8 +957,8 @@ void StageBuilder::visit(PlayerSet &players, Visitor &visitor, bool isPlaying) {
 //=============================================================================
 
 void Stage::visit(Visitor &visitor, const VisitArgs &args) {
-  // StageBuilder may validate the same tween for several onion-skin rows.
-  // Keep those checks and key signatures scoped to this synchronous visit.
+  // Onion skins can show several frames of one tween: work out the keys'
+  // signatures once for the visit.
   ShapeTweens::KeyScope shapeTweenKeys;
   ToonzScene *scene        = args.m_scene;
   TXsheet *xsh             = args.m_xsh;

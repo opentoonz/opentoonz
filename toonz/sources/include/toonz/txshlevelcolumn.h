@@ -62,6 +62,10 @@ public:
 
   // Tweens follow the cells which are inserted and removed
   void insertEmptyCells(int row, int rowCount = 1) override;
+  //! Removing rows loses tween data that inserting them back can't restore:
+  //! the holds on those rows, the tweens lying within them and where a tween
+  //! started. An undo which inserts removed rows back must restore a
+  //! ShapeTweens::ColumnSnapshot taken before the edit.
   void removeCells(int row, int rowCount = 1) override;
   // Icon visibility management
   bool isIconVisible() const { return m_iconVisible; }

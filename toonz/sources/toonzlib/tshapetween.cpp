@@ -216,10 +216,13 @@ std::vector<TShapeTween> TShapeTween::fromString(const std::string &str) {
 }
 
 void ShapeTweens::ColumnSnapshot::capture(const TXsheet *xsh, int column) {
-  TXshColumn *xshColumn = column >= 0 ? xsh->getColumn(column) : nullptr;
+  if (column < 0) return;
+  // A column without tweens is saved too: restoring it removes any tween an
+  // edit left there.
+  TXshColumn *xshColumn   = xsh->getColumn(column);
   const auto *levelColumn = xshColumn ? xshColumn->getLevelColumn() : nullptr;
-  if (levelColumn && !levelColumn->getShapeTweens().empty())
-    m_entries.push_back({column, levelColumn->getShapeTweens()});
+  m_entries.push_back({column, levelColumn ? levelColumn->getShapeTweens()
+                                           : std::vector<TShapeTween>()});
 }
 
 void ShapeTweens::ColumnSnapshot::capture(const TXsheet *xsh, int firstColumn,
@@ -334,12 +337,6 @@ bool isMainThread() {
 struct KeySignatures {
   int scopes = 0;
   std::vector<std::pair<TVectorImageP, std::uint64_t>> known;
-  struct Validity {
-    const TXshCellColumn *column;
-    int startRow, endRow;
-    bool valid;
-  };
-  std::vector<Validity> validities;
 };
 thread_local KeySignatures keySignatures;
 
@@ -530,9 +527,8 @@ std::uint64_t ShapeTweens::getSignature(const TVectorImageP &img) {
 
 //-----------------------------------------------------------------------------
 
-namespace {
-
-bool isValidUncached(const TXshCellColumn *column, const TShapeTween &tween) {
+bool ShapeTweens::isValid(const TXshCellColumn *column,
+                          const TShapeTween &tween) {
   if (!column || tween.m_startRow < 0 || tween.m_endRow <= tween.m_startRow)
     return false;
 
@@ -548,21 +544,6 @@ bool isValidUncached(const TXshCellColumn *column, const TShapeTween &tween) {
   for (int row = tween.m_startRow + 1; row < tween.m_endRow; ++row)
     if (column->getCell(row) != a) return false;
   return true;
-}
-
-}  // namespace
-
-bool ShapeTweens::isValid(const TXshCellColumn *column,
-                         const TShapeTween &tween) {
-  if (!keySignatures.scopes) return isValidUncached(column, tween);
-  auto &validities = keySignatures.validities;
-  for (const auto &entry : validities)
-    if (entry.column == column && entry.startRow == tween.m_startRow &&
-        entry.endRow == tween.m_endRow)
-      return entry.valid;
-  bool valid = isValidUncached(column, tween);
-  validities.push_back({column, tween.m_startRow, tween.m_endRow, valid});
-  return valid;
 }
 
 //-----------------------------------------------------------------------------
@@ -623,10 +604,7 @@ bool ShapeTweens::setEditing(bool on) {
 ShapeTweens::KeyScope::KeyScope() { ++keySignatures.scopes; }
 
 ShapeTweens::KeyScope::~KeyScope() {
-  if (--keySignatures.scopes == 0) {
-    keySignatures.known.clear();
-    keySignatures.validities.clear();
-  }
+  if (--keySignatures.scopes == 0) keySignatures.known.clear();
 }
 
 //-----------------------------------------------------------------------------

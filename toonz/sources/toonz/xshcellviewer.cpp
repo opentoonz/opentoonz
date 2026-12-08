@@ -3249,8 +3249,6 @@ bool CellArea::getEaseHandles(int r0, int r1, double e0, double e1, int &rh0,
 //-----------------------------------------------------------------------------
 
 void CellArea::paintEvent(QPaintEvent *event) {
-  // Cell painting validates a tween repeatedly for its marked rows and holds.
-  ShapeTweens::KeyScope shapeTweenKeys;
   QRect toBeUpdated = event->rect();
 
   QPainter p(this);
