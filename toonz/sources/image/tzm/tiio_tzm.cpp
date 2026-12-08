@@ -69,15 +69,20 @@ namespace {
     }
 
     ~TLevelWriterTzm() {
+      // Destructors must not throw (it would terminate the app), so only log.
       try {
         m_data["creator"].setString( m_creator.toStdString() );
         m_data.toStream(*m_stream, true);
-        delete m_stream;
       } catch (const std::exception &e) {
-        throw TImageException(m_path, e.what());
+        TSystem::outputDebug(
+            "TZM writer: " + to_string(m_path.getWideString()) + ": " +
+            e.what());
       } catch (const TException &e) {
-        throw TImageException(m_path, to_string(e.getMessage()));
+        TSystem::outputDebug(
+            "TZM writer: " + to_string(m_path.getWideString()) + ": " +
+            to_string(e.getMessage()));
       }
+      delete m_stream;
     }
   };
 

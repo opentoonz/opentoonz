@@ -338,15 +338,9 @@ void BenderTool::leftButtonDrag(const TPointD &pos, const TMouseEvent &) {
 
     if (m_accumulator.size() < 3) return;
 
-    TPointD middlePnt;
-    accumulate(m_accumulator.begin(), m_accumulator.end(), middlePnt);
-    static const double inv_of_3 = 1.0 / 2.0;
-
-    middlePnt = inv_of_3 * middlePnt;
-
     m_accumulator.clear();
 
-    initBenderAction(vi, pos + middlePnt);
+    initBenderAction(vi, pos);
     m_enableDragSelection = false;
     m_buttonDownCounter   = 3;
   }

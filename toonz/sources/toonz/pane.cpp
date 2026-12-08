@@ -494,7 +494,7 @@ QColor TPanelTitleBarButton::getPreviewColor() const { return m_previewColor; }
 // Constructor for BindToRoom
 TPanelTitleBarButtonForBindToRoom::TPanelTitleBarButtonForBindToRoom(
     QWidget *parent)
-    : TPanelTitleBarButton(parent, QStringLiteral()) {}
+    : TPanelTitleBarButton(parent, QString()) {}
 
 // Constructor for SafeArea
 TPanelTitleBarButtonForSafeArea::TPanelTitleBarButtonForSafeArea(

@@ -12,6 +12,10 @@
 #pragma warning(push)
 #pragma warning(disable : 4113)
 #pragma warning(disable : 4996)
+// C4312: lookup keys are passed as long, which is 32 bits on Windows, and
+// cast to pointers for string/user-keyed trees. Those keys cannot hold a
+// 64-bit pointer; OpenToonz only looks up integer-keyed trees here.
+#pragma warning(disable : 4312)
 #endif
 
 #include <stdio.h>
@@ -1892,7 +1896,7 @@ TREE *cdb_decode_all(char *names_in_plt_file, TCM_INFO tcm) {
       if (c2 - c1 == 1 && *c1 == '*')
         item->group = strsave("");
       else
-        item->group = strnsave(c1, c2 - c1);
+        item->group = strnsave(c1, (int)(c2 - c1));
       c1            = c2 + 1;
       c2            = strchr(c1, '\t');
       if (!c2) c2   = endcol;
@@ -1905,7 +1909,7 @@ TREE *cdb_decode_all(char *names_in_plt_file, TCM_INFO tcm) {
       if (!ct) goto error;
       if (*c1 == 'A') {
         c1++;
-        item->accelerator = strnsave(c1, ct - c1);
+        item->accelerator = strnsave(c1, (int)(ct - c1));
       }
       /* else if (*c1 == 'to be defined')... */
       c1 = ct + 2;
@@ -1913,7 +1917,7 @@ TREE *cdb_decode_all(char *names_in_plt_file, TCM_INFO tcm) {
     if (c2 - c1 == 1 && *c1 == '*')
       item->name = strsave("");
     else
-      item->name = strnsave(c1, c2 - c1);
+      item->name = strnsave(c1, (int)(c2 - c1));
 
     if (*c2 == '\t')
       c1 = c2 + 1;
@@ -1932,7 +1936,7 @@ TREE *cdb_decode_all(char *names_in_plt_file, TCM_INFO tcm) {
         c2 = strchr(c1, '#');
         if (!c2 || c2 >= endcol) break;
         CDB_TCALLOC(effect, 1)
-        effect->name = strnsave(c1, c2 - c1);
+        effect->name = strnsave(c1, (int)(c2 - c1));
 
         c1 = c2 + 1;
         c2 = strchr(c1, '#');
@@ -1945,11 +1949,11 @@ TREE *cdb_decode_all(char *names_in_plt_file, TCM_INFO tcm) {
         for (p = 0; p < effect->num_params; p++) {
           c2 = strchr(c1, '#');
           if (!c2) goto error;
-          effect->param[p].name = strnsave(c1, c2 - c1);
+          effect->param[p].name = strnsave(c1, (int)(c2 - c1));
           c1                    = c2 + 1;
           c2 = (p == effect->num_params - 1) ? endcol : strstr(c1, " : ");
           if (!c2) goto error;
-          effect->param[p].value = strnsave(c1, c2 - c1);
+          effect->param[p].value = strnsave(c1, (int)(c2 - c1));
           ct = effect->param[p].value + strlen(effect->param[p].value) - 1;
           while (ct >= effect->param[p].value && (*ct == ' ' || *ct == '\t'))
             *ct-- = '\0';

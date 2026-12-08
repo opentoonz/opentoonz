@@ -2439,7 +2439,7 @@ void VectorSelectionTool::AttachedLevelSelection::sortWithPaletteOrder() {
       TVectorImageP vi = level->getFrame(id, true);
       if (!vi) continue;
       std::vector<int> indexVector;
-      for (int i = 0; i < vi->getStrokeCount(); ++i) {
+      for (int i = 0; i < (int)vi->getStrokeCount(); ++i) {
         if (vi->isStrokeGrouped(i)) continue;
         if (filter() == SELECTED_STYLES &&
             this->styles().find(vi->getStroke(i)->getStyle()) ==

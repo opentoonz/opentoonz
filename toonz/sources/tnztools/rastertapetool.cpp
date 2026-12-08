@@ -836,7 +836,6 @@ public:
                      const TPoint &delta) {
     std::vector<TAutocloser::Segment>::iterator it = segments.begin();
     while (it != segments.end()) {
-      int i;
       bool isContained = false;
       if (rect.contains(convert(it->first + delta)) &&
           rect.contains(convert(it->second + delta))) {
