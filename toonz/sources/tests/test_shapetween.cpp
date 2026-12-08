@@ -333,6 +333,27 @@ void retainedEndsSlideFromTheMiddleToTheEnd() {
                   end->getStroke(1)->getPoint(0)) < 0.01);
 }
 
+void retainedHostMeetsStationaryStem() {
+  auto first = stemOnBase({50, 50}, {0, 0}, {-100, 0}, {300, 0});
+  auto last = stemOnBase({50, 50}, {0, 0}, {0, -300}, {0, 100});
+  TInbetween inbetween(first, last);
+  auto midpoint = inbetween.tween(0.5);
+  inbetween.setRetainConnections(true);
+  for (double t : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+    auto frame = inbetween.tween(t);
+    CHECK(frame->getStroke(0)->getPoint(1) == TPointD(0, 0));
+    double w, dist2;
+    CHECK(frame->getStroke(1)->getNearestW(TPointD(0, 0), w, dist2) &&
+          dist2 < 0.0001);
+    if (t == 0.5) {
+      CHECK(frame->getStroke(1)->getPoint(0) ==
+            midpoint->getStroke(1)->getPoint(0));
+      CHECK(frame->getStroke(1)->getPoint(1) ==
+            midpoint->getStroke(1)->getPoint(1));
+    }
+  }
+}
+
 //! On a key, the pair stroke is the other key's stroke at this key's count.
 void keysShowTheirPairStroke() {
   TVectorImageP a = newDrawing(), b = newDrawing();
@@ -709,6 +730,7 @@ int main(int argc, char *argv[]) {
   keysShowTheirPairStroke();
   tweensFollowInsertedAndRemovedCells();
   splittingATweenKeepsItsSettings();
+  retainedHostMeetsStationaryStem();
   theViewerShowsGeneratedFrames();
   tweensAreSavedAsText();
   aReusedInbetweenerMatchesANewOne();
