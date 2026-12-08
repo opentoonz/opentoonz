@@ -116,7 +116,7 @@ bool nextShapeTweenCandidate(TXshLevelColumn *column, int r1, int &row,
   while (row <= r1) {
     int start = row, end = row + 1;
     bool valid = ShapeTweens::findRange(column, row, start, end);
-    row       = end;
+    row        = end;
     if (valid) {
       candidate = TShapeTween(start, end);
       return true;
@@ -134,7 +134,7 @@ std::vector<TShapeTween> mergeShapeTweenCandidates(
   merged.reserve(existing.size() + candidates.size());
   size_t i = 0, j = 0;
   while (i < existing.size() && j < candidates.size()) {
-    const TShapeTween &old = existing[i];
+    const TShapeTween &old       = existing[i];
     const TShapeTween &candidate = candidates[j];
     if (old.m_endRow <= candidate.m_startRow) {
       merged.push_back(old);
@@ -211,7 +211,8 @@ public:
     m_easing->setFixedHeight(22);
     addWidget(QObject::tr("Easing:"), m_easing);
 
-    m_retainConnections = new QCheckBox(QObject::tr("Retain stroke connections"));
+    m_retainConnections =
+        new QCheckBox(QObject::tr("Retain stroke connections"));
     m_retainConnections->setChecked(tween.m_retainConnections);
     addWidget(m_retainConnections);
 
@@ -534,8 +535,7 @@ bool ShapeTweenCmd::canCreate() {
     int row = r0;
     TShapeTween candidate;
     while (nextShapeTweenCandidate(column, r1, row, candidate)) {
-      const TShapeTween *existing =
-          column->getShapeTween(candidate.m_startRow);
+      const TShapeTween *existing = column->getShapeTween(candidate.m_startRow);
       if (!existing || existing->m_startRow != candidate.m_startRow ||
           existing->m_endRow != candidate.m_endRow)
         return true;

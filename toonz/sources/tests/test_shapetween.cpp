@@ -335,7 +335,7 @@ void retainedEndsSlideFromTheMiddleToTheEnd() {
 
 void retainedHostMeetsStationaryStem() {
   auto first = stemOnBase({50, 50}, {0, 0}, {-100, 0}, {300, 0});
-  auto last = stemOnBase({50, 50}, {0, 0}, {0, -300}, {0, 100});
+  auto last  = stemOnBase({50, 50}, {0, 0}, {0, -300}, {0, 100});
   TInbetween inbetween(first, last);
   auto midpoint = inbetween.tween(0.5);
   inbetween.setRetainConnections(true);
@@ -494,7 +494,7 @@ void tweensFollowInsertedAndRemovedCells() {
 }
 
 void undoRestoresTheTweenDisplacedByPaste() {
-  auto drawings = movingSquares(3);
+  auto drawings          = movingSquares(3);
   TXshSimpleLevel *level = makeLevel(drawings);
   level->addRef();
   TXsheet *xsh = new TXsheet;
@@ -533,7 +533,7 @@ void undoRestoresTheTweenDisplacedByPaste() {
 //! Rolling cells back restores them but not the tweens: undo needs the
 //! snapshot.
 void undoRestoresTheTweenRolledUp() {
-  auto drawings = movingSquares(2);
+  auto drawings          = movingSquares(2);
   TXshSimpleLevel *level = makeLevel(drawings);
   level->addRef();
   TXsheet *xsh = new TXsheet;
@@ -651,10 +651,10 @@ void theViewerShowsGeneratedFrames() {
 
 void tweensAreSavedAsText() {
   TShapeTween a(0, 9), b(9, 20);
-  a.m_holds       = {2, 4, 6, 8};
-  b.m_easing      = TInbetween::EaseInOutInterpolation;
+  a.m_holds             = {2, 4, 6, 8};
+  b.m_easing            = TInbetween::EaseInOutInterpolation;
   b.m_retainConnections = true;
-  std::string str = TShapeTween::toString({a, b});
+  std::string str       = TShapeTween::toString({a, b});
   CHECK(str == "v1|0,9,linear;h=2 4 6 8|9,20,easeInOut;c=1");
   std::vector<TShapeTween> read = TShapeTween::fromString(str);
   CHECK(read.size() == 2 && read[0] == a && read[1] == b);
@@ -702,7 +702,7 @@ void aReusedInbetweenerMatchesANewOne() {
 }
 
 void outlineEditsInvalidateFramesAndAliases() {
-  auto drawings = movingSquares(2);
+  auto drawings       = movingSquares(2);
   TXshSimpleLevel *sl = makeLevel(drawings);
   sl->addRef();
   TXsheet *xsh = new TXsheet;
@@ -712,11 +712,11 @@ void outlineEditsInvalidateFramesAndAliases() {
   auto *column = xsh->getColumn(0)->getLevelColumn();
   column->addShapeTween(TShapeTween(0, 4));
 
-  const auto alias = ShapeTweens::getFrameAlias(column, 2);
+  const auto alias       = ShapeTweens::getFrameAlias(column, 2);
   TVectorImageP original = ShapeTweens::getTweenedImage(column, 2);
   CHECK(original);
   if (original) {
-    auto &outline = drawings[0]->getStroke(0)->outlineOptions();
+    auto &outline      = drawings[0]->getStroke(0)->outlineOptions();
     outline.m_capStyle = outline.m_capStyle == TStroke::OutlineOptions::BUTT_CAP
                              ? TStroke::OutlineOptions::ROUND_CAP
                              : TStroke::OutlineOptions::BUTT_CAP;

@@ -70,8 +70,7 @@ public:
     m_shapeTweens.capture(xsh, c0, c1);
     int k = 0;
     for (int c = c0; c <= c1; c++)
-      for (int r = r0; r <= r1; r++)
-        m_cells[k++] = xsh->getCell(r, c);
+      for (int r = r0; r <= r1; r++) m_cells[k++] = xsh->getCell(r, c);
   }
 
   ~TimeStretchUndo() {}

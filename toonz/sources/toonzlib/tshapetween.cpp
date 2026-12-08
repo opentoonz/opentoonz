@@ -226,7 +226,7 @@ void ShapeTweens::ColumnSnapshot::capture(const TXsheet *xsh, int column) {
 }
 
 void ShapeTweens::ColumnSnapshot::capture(const TXsheet *xsh, int firstColumn,
-                                         int lastColumn) {
+                                          int lastColumn) {
   for (int column = firstColumn; column <= lastColumn; ++column)
     capture(xsh, column);
 }
@@ -398,7 +398,7 @@ bool makePose(const TXshCell &cellA, const TXshCell &cellB,
   pose.a = slA->getFrame(cellA.m_frameId, false);
   pose.b = slB->getFrame(cellB.m_frameId, false);
   if (!pose.a || !pose.b) return false;
-  pose.t = tween.getT(poseRow);
+  pose.t                 = tween.getT(poseRow);
   pose.retainConnections = tween.m_retainConnections;
   return true;
 }

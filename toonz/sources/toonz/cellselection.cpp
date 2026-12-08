@@ -299,8 +299,7 @@ class DeleteCellsUndo final : public TUndo {
   ShapeTweens::ColumnSnapshot m_tweensBefore;
 
 public:
-  DeleteCellsUndo(int r0, int c0, int r1, int c1, TCellData *data,
-                  bool doShift)
+  DeleteCellsUndo(int r0, int c0, int r1, int c1, TCellData *data, bool doShift)
       : m_data(data), m_doShift(doShift), m_containsSoundColumn(false) {
     m_selection = new TCellSelection();
     m_selection->selectCells(r0, c0, r1, c1);
@@ -1976,13 +1975,13 @@ void TCellSelection::doPaste() {
 
 //-----------------------------------------------------------------------------
 
-bool TCellSelection::pasteCellData(
-    const TCellData *cellData, std::unique_ptr<TUndo> &additionalUndo) {
+bool TCellSelection::pasteCellData(const TCellData *cellData,
+                                   std::unique_ptr<TUndo> &additionalUndo) {
   int r0, c0, r1, c1;
   getSelectedCells(r0, c0, r1, c1);
   bool initUndo = false;
-  bool pasted = pasteCellDataImpl(this, cellData, r0, c0, r1, c1, initUndo,
-                                  true, additionalUndo);
+  bool pasted   = pasteCellDataImpl(this, cellData, r0, c0, r1, c1, initUndo,
+                                    true, additionalUndo);
   if (pasted) TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
   if (initUndo) TUndoManager::manager()->endBlock();
   return pasted;
@@ -2569,10 +2568,9 @@ void TCellSelection::pasteDuplicateCells() {
     getLevelSetFromData(newCellData, pastedLevels);
     LevelCmd::addMissingLevelsToCast(pastedLevels);
 
-    TUndoManager::manager()->add(
-        new PasteCellsUndo(r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1,
-                           areColumnsEmpty, containsSoundColumn, {},
-                           std::move(tweensBefore)));
+    TUndoManager::manager()->add(new PasteCellsUndo(
+        r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, areColumnsEmpty,
+        containsSoundColumn, {}, std::move(tweensBefore)));
     TApp::instance()->getCurrentScene()->setDirtyFlag(true);
   }
 

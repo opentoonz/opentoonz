@@ -73,7 +73,7 @@ void CellsMover::start(int r0, int c0, int r1, int c1, int qualifiers,
   m_qualifiers = qualifiers;
   m_cells.resize(m_rowCount * m_colCount, TXshCell());
   m_oldCells.resize(m_rowCount * m_colCount, TXshCell());
-  TXsheet *xsh = getXsheet();
+  TXsheet *xsh        = getXsheet();
   m_sourceShapeTweens = ShapeTweens::ColumnSnapshot();
   m_sourceShapeTweens.capture(xsh, c0, c1);
   m_oldShapeTweens = ShapeTweens::ColumnSnapshot();

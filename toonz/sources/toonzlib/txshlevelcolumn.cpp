@@ -110,10 +110,9 @@ TXshColumn *TXshLevelColumn::clone() const {
 //-----------------------------------------------------------------------------
 
 const TShapeTween *TXshLevelColumn::getShapeTween(int row) const {
-  auto it = std::upper_bound(m_shapeTweens.begin(), m_shapeTweens.end(), row,
-                             [](int r, const TShapeTween &tween) {
-                               return r < tween.m_startRow;
-                             });
+  auto it = std::upper_bound(
+      m_shapeTweens.begin(), m_shapeTweens.end(), row,
+      [](int r, const TShapeTween &tween) { return r < tween.m_startRow; });
   if (it == m_shapeTweens.begin()) return nullptr;
   --it;
   return it->contains(row) ? &*it : nullptr;
@@ -123,8 +122,8 @@ const TShapeTween *TXshLevelColumn::getShapeTween(int row) const {
 
 void TXshLevelColumn::setShapeTweens(const std::vector<TShapeTween> &tweens) {
   bool sortedNonOverlapping = true;
-  int endRow = 0;
-  bool first = true;
+  int endRow                = 0;
+  bool first                = true;
   for (const TShapeTween &tween : tweens) {
     if (tween.m_endRow <= tween.m_startRow ||
         (!first && tween.m_startRow < endRow)) {
@@ -132,7 +131,7 @@ void TXshLevelColumn::setShapeTweens(const std::vector<TShapeTween> &tweens) {
       break;
     }
     endRow = tween.m_endRow;
-    first = false;
+    first  = false;
   }
   if (sortedNonOverlapping) {
     m_shapeTweens = tweens;
@@ -210,8 +209,7 @@ void TXshLevelColumn::removeCells(int row, int rowCount) {
   TXshCellColumn::removeCells(row, rowCount);
   if (!m_shapeTweens.empty() && rowCount > 0 &&
       row <= m_shapeTweens.back().m_endRow)
-    m_shapeTweens =
-        TShapeTween::withRowsRemoved(m_shapeTweens, row, rowCount);
+    m_shapeTweens = TShapeTween::withRowsRemoved(m_shapeTweens, row, rowCount);
 }
 
 //-----------------------------------------------------------------------------

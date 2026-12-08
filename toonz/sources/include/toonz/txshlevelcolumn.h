@@ -42,6 +42,7 @@ class DVAPI TXshLevelColumn final : public TXshCellColumn {
   bool m_iconVisible;
   //! Sorted by start row; the ranges don't overlap.
   std::vector<TShapeTween> m_shapeTweens;
+
 public:
   // Shape tweens
   const std::vector<TShapeTween> &getShapeTweens() const {

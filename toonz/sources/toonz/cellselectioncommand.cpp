@@ -505,8 +505,7 @@ EachUndo::EachUndo(int r0, int c0, int r1, int c1, int each)
   m_shapeTweens.capture(xsh, c0, c1);
   int k = 0;
   for (int r = r0; r <= r1; ++r)
-    for (int c = c0; c <= c1; ++c)
-      m_cells[k++] = xsh->getCell(r, c);
+    for (int c = c0; c <= c1; ++c) m_cells[k++] = xsh->getCell(r, c);
 }
 
 //-----------------------------------------------------------------------------
@@ -1305,8 +1304,8 @@ protected:
 public:
   RollupUndo(int r0, int c0, int r1, int c1)
       : m_r0(r0), m_c0(c0), m_r1(r1), m_c1(c1) {
-    m_shapeTweens.capture(TApp::instance()->getCurrentXsheet()->getXsheet(),
-                          c0, c1);
+    m_shapeTweens.capture(TApp::instance()->getCurrentXsheet()->getXsheet(), c0,
+                          c1);
   }
 
   void redo() const override { roll(true, false); }
