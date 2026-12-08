@@ -21,6 +21,7 @@ class TFrameId;
 class TFilmstripSelection;
 class FilmstripFrameHeadGadget;
 class TXshSimpleLevel;
+class QCheckBox;
 class QComboBox;
 class QTimer;
 class InbetweenDialog;
@@ -304,12 +305,15 @@ private:
 class InbetweenDialog final : public DVGui::Dialog {
   Q_OBJECT
   QComboBox *m_comboBox;
+  QCheckBox *m_retainConnections;
 
 public:
   InbetweenDialog(QWidget *parent);
 
   void setValue(const QString &value);
   QString getValue();
+  void setRetainConnections(bool on);
+  bool getRetainConnections() const;
 
   int getIndex(const QString &text);
 };
