@@ -110,9 +110,13 @@ TXshColumn *TXshLevelColumn::clone() const {
 //-----------------------------------------------------------------------------
 
 const TShapeTween *TXshLevelColumn::getShapeTween(int row) const {
-  for (const TShapeTween &tween : m_shapeTweens)
-    if (tween.contains(row)) return &tween;
-  return nullptr;
+  auto it = std::upper_bound(m_shapeTweens.begin(), m_shapeTweens.end(), row,
+                             [](int r, const TShapeTween &tween) {
+                               return r < tween.m_startRow;
+                             });
+  if (it == m_shapeTweens.begin()) return nullptr;
+  --it;
+  return it->contains(row) ? &*it : nullptr;
 }
 
 //-----------------------------------------------------------------------------

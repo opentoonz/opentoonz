@@ -334,6 +334,12 @@ bool isMainThread() {
 struct KeySignatures {
   int scopes = 0;
   std::vector<std::pair<TVectorImageP, std::uint64_t>> known;
+  struct Validity {
+    const TXshCellColumn *column;
+    int startRow, endRow;
+    bool valid;
+  };
+  std::vector<Validity> validities;
 };
 thread_local KeySignatures keySignatures;
 
@@ -386,16 +392,16 @@ struct Pose {
   }
 };
 
-//! The pose \b tween shows at \b row between the drawings of two cells.
+//! The pose \b tween shows at \b poseRow between the drawings of two cells.
 bool makePose(const TXshCell &cellA, const TXshCell &cellB,
-              const TShapeTween &tween, int row, Pose &pose) {
+              const TShapeTween &tween, int poseRow, Pose &pose) {
   TXshSimpleLevel *slA = cellA.getSimpleLevel();
   TXshSimpleLevel *slB = cellB.getSimpleLevel();
-  if (!slA || !slB || tween.getPoseRow(row) == tween.m_startRow) return false;
+  if (!slA || !slB || poseRow == tween.m_startRow) return false;
   pose.a = slA->getFrame(cellA.m_frameId, false);
   pose.b = slB->getFrame(cellB.m_frameId, false);
   if (!pose.a || !pose.b) return false;
-  pose.t = tween.getT(row);
+  pose.t = tween.getT(poseRow);
   pose.retainConnections = tween.m_retainConnections;
   return true;
 }
@@ -404,11 +410,12 @@ bool makePose(const TXshCell &cellA, const TXshCell &cellB,
 bool findPose(const TXshLevelColumn *column, int row, Pose &pose) {
   if (!column) return false;
   const TShapeTween *tween = column->getShapeTween(row);
-  if (!tween || tween->getPoseRow(row) == tween->m_startRow ||
-      !ShapeTweens::isValid(column, *tween))
+  if (!tween) return false;
+  const int poseRow = tween->getPoseRow(row);
+  if (poseRow == tween->m_startRow || !ShapeTweens::isValid(column, *tween))
     return false;
   return makePose(column->getCell(tween->m_startRow),
-                  column->getCell(tween->m_endRow), *tween, row, pose);
+                  column->getCell(tween->m_endRow), *tween, poseRow, pose);
 }
 
 //! The in-between of a pose, as the Inbetween command makes it: strokes paired
@@ -523,8 +530,9 @@ std::uint64_t ShapeTweens::getSignature(const TVectorImageP &img) {
 
 //-----------------------------------------------------------------------------
 
-bool ShapeTweens::isValid(const TXshCellColumn *column,
-                          const TShapeTween &tween) {
+namespace {
+
+bool isValidUncached(const TXshCellColumn *column, const TShapeTween &tween) {
   if (!column || tween.m_startRow < 0 || tween.m_endRow <= tween.m_startRow)
     return false;
 
@@ -540,6 +548,21 @@ bool ShapeTweens::isValid(const TXshCellColumn *column,
   for (int row = tween.m_startRow + 1; row < tween.m_endRow; ++row)
     if (column->getCell(row) != a) return false;
   return true;
+}
+
+}  // namespace
+
+bool ShapeTweens::isValid(const TXshCellColumn *column,
+                         const TShapeTween &tween) {
+  if (!keySignatures.scopes) return isValidUncached(column, tween);
+  auto &validities = keySignatures.validities;
+  for (const auto &entry : validities)
+    if (entry.column == column && entry.startRow == tween.m_startRow &&
+        entry.endRow == tween.m_endRow)
+      return entry.valid;
+  bool valid = isValidUncached(column, tween);
+  validities.push_back({column, tween.m_startRow, tween.m_endRow, valid});
+  return valid;
 }
 
 //-----------------------------------------------------------------------------
@@ -560,7 +583,8 @@ bool ShapeTweens::findRange(const TXshCellColumn *column, int row,
 TImageP ShapeTweens::generate(const TXshCell &a, const TXshCell &b,
                               const TShapeTween &tween, int row) {
   Pose pose;
-  return makePose(a, b, tween, row, pose) ? poseImage(pose) : TImageP();
+  const int poseRow = tween.getPoseRow(row);
+  return makePose(a, b, tween, poseRow, pose) ? poseImage(pose) : TImageP();
 }
 
 //-----------------------------------------------------------------------------
@@ -599,7 +623,10 @@ bool ShapeTweens::setEditing(bool on) {
 ShapeTweens::KeyScope::KeyScope() { ++keySignatures.scopes; }
 
 ShapeTweens::KeyScope::~KeyScope() {
-  if (--keySignatures.scopes == 0) keySignatures.known.clear();
+  if (--keySignatures.scopes == 0) {
+    keySignatures.known.clear();
+    keySignatures.validities.clear();
+  }
 }
 
 //-----------------------------------------------------------------------------

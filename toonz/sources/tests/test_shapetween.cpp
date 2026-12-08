@@ -761,6 +761,21 @@ void keyScopesShowTheSameFrames() {
   CHECK(moved && moved != outside[1] &&
         TVectorImageP(moved)->getBBox().y1 > 40);
 
+  // A new pass rechecks the range after an exposure edit.
+  xsh->setCell(1, 0, TXshCell(sl, TFrameId(2)));
+  {
+    ShapeTweens::KeyScope scope;
+    CHECK(!ShapeTweens::isValid(column, *column->getShapeTween(2)));
+    CHECK(ShapeTweens::getFrameAlias(column, 2).empty());
+    CHECK(!ShapeTweens::getTweenedImage(xsh, 3, 0));
+  }
+  xsh->setCell(1, 0, TXshCell(sl, TFrameId(1)));
+  {
+    ShapeTweens::KeyScope scope;
+    CHECK(ShapeTweens::isValid(column, *column->getShapeTween(2)));
+    CHECK(ShapeTweens::getTweenedImage(xsh, 2, 0) == moved);
+  }
+
   xsh->release();
   sl->release();
 }
@@ -775,11 +790,11 @@ int main(int argc, char *argv[]) {
   inBetweensMatchTheInbetweenCommand();
   inBetweensCanRetainConnections();
   retainedEndsSlideFromTheMiddleToTheEnd();
+  retainedHostMeetsStationaryStem();
   keysShowTheirPairStroke();
   tweensFollowInsertedAndRemovedCells();
   undoRestoresTheTweenDisplacedByPaste();
   splittingATweenKeepsItsSettings();
-  retainedHostMeetsStationaryStem();
   theViewerShowsGeneratedFrames();
   tweensAreSavedAsText();
   aReusedInbetweenerMatchesANewOne();

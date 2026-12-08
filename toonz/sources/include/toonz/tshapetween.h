@@ -138,9 +138,8 @@ DVAPI std::string getFrameAlias(const TXshLevelColumn *column, int row);
 //! the viewers should be redrawn once the drag ends.
 DVAPI bool setEditing(bool on);
 
-//! While one is open on a thread, the keys' signatures are worked out there
-//! once rather than for each frame looked up. For a pass that shows many
-//! frames and edits no drawing, like drawing a viewer.
+//! Reuses key signatures and range checks within a synchronous pass on one
+//! thread. The pass must keep the drawings and exposures fixed.
 class DVAPI KeyScope {
 public:
   KeyScope();

@@ -34,6 +34,7 @@
 #include "toonz/txshsimplelevel.h"
 #include "toonz/txshpalettelevel.h"
 #include "toonz/txshleveltypes.h"
+#include "toonz/tshapetween.h"
 #include "toonz/levelset.h"
 #include "toonz/txshchildlevel.h"
 #include "toonz/fxdag.h"
@@ -1903,6 +1904,9 @@ std::string TXsheetFx::getPluginId() const { return "Toonz_"; }
 
 std::string TXsheetFx::getAlias(double frame,
                                 const TRenderSettings &info) const {
+  // A sheet alias visits all terminal columns. Reuse tween key signatures
+  // when the same vector drawings occur in more than one of them.
+  ShapeTweens::KeyScope shapeTweenKeys;
   std::string alias = getFxType();
   alias += "[";
 
