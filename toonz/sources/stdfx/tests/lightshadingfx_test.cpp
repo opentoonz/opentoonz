@@ -71,6 +71,35 @@ void fillPattern(const TRasterPT<Pixel>& raster, const TPointD& origin,
   }
 }
 
+// Analytic coverage provides antialiased edges, a hole, and fractional alpha.
+// The floating-point variant also includes negative and HDR colour channels.
+template <class Pixel>
+void fillSmoothPattern(const TRasterPT<Pixel>& raster, const TPointD& origin,
+                       int shift) {
+  const auto channel = [](double value) {
+    return shadingChannel<Pixel>(value);
+  };
+  for (int y = 0; y < raster->getLy(); ++y) {
+    for (int x = 0; x < raster->getLx(); ++x) {
+      const double u = origin.x + x + 0.5 - shift - 21.0;
+      const double v = origin.y + y + 0.5 - 18.0;
+      double alpha   = lightshading::clamp01(
+            (1.0 - std::sqrt(u * u / (21.0 * 21.0) + v * v / (17.0 * 17.0))) *
+                17.0 +
+            0.5);
+      alpha *= lightshading::clamp01(
+          std::sqrt((u - 4.0) * (u - 4.0) + (v + 2.0) * (v + 2.0)) - 4.25 +
+          0.5);
+      alpha *= 0.6 + 0.4 * lightshading::clamp01((u + 21.0) / 42.0);
+      const double value   = alpha * Pixel::maxChannelValue;
+      const bool floating  = Pixel::maxChannelValue == 1;
+      raster->pixels(y)[x] = Pixel(channel(value * (floating ? 1.5 : 0.7)),
+                                   channel(value * (floating ? -0.15 : 0.45)),
+                                   channel(value * 0.65), channel(value));
+    }
+  }
+}
+
 class SampleSource final : public TStandardRasterFx {
   FX_PLUGIN_DECLARATION(SampleSource)
 
@@ -78,11 +107,17 @@ public:
   int computeCalls = 0;
   int dryCalls     = 0;
   TRectD lastDryRect;
-  TPixelF sample = TPixelF(2.25f, -0.125f, 0.375f, 0.33333334f);
-  bool patterned = false;
-  int shift      = 0;
+  TPixelF sample     = TPixelF(2.25f, -0.125f, 0.375f, 0.33333334f);
+  bool patterned     = false;
+  bool smoothPattern = false;
+  int shift          = 0;
+  int instanceId;
 
-  SampleSource() { enableComputeInFloat(true); }
+  SampleSource() {
+    static int nextInstanceId = 0;
+    instanceId                = ++nextInstanceId;
+    enableComputeInFloat(true);
+  }
 
   bool doGetBBox(double, TRectD& rect, const TRenderSettings&) override {
     rect = TRectD(-100000, -100000, 100000, 100000);
@@ -92,8 +127,11 @@ public:
   bool canHandle(const TRenderSettings&, double) override { return true; }
 
   std::string getAlias(double, const TRenderSettings&) const override {
-    return "LightShadingTestSource" + std::to_string(patterned) +
-           std::to_string(shift);
+    // Independent fixtures must not share cached whole-image results when
+    // comparing them with separately computed tiles.
+    return "LightShadingTestSource[" + std::to_string(instanceId) + "][" +
+           std::to_string(patterned) + "][" + std::to_string(smoothPattern) +
+           "][" + std::to_string(shift) + "]";
   }
 
   void doDryCompute(TRectD& rect, double, const TRenderSettings&) override {
@@ -105,12 +143,17 @@ public:
     ++computeCalls;
     TRasterFP floating = tile.getRaster();
     if (floating) {
-      floating->fill(sample);
+      if (smoothPattern)
+        fillSmoothPattern<TPixelF>(floating, tile.m_pos, shift);
+      else
+        floating->fill(sample);
       return;
     }
     TRaster32P eight = tile.getRaster();
     if (eight) {
-      if (patterned)
+      if (smoothPattern)
+        fillSmoothPattern<TPixel32>(eight, tile.m_pos, shift);
+      else if (patterned)
         fillPattern<TPixel32>(eight, tile.m_pos, shift);
       else
         eight->fill(TPixel32(100, 80, 40, 128));
@@ -118,7 +161,9 @@ public:
     }
     TRaster64P sixteen = tile.getRaster();
     require(bool(sixteen), "Unexpected raster type in source");
-    if (patterned)
+    if (smoothPattern)
+      fillSmoothPattern<TPixel64>(sixteen, tile.m_pos, shift);
+    else if (patterned)
       fillPattern<TPixel64>(sixteen, tile.m_pos, shift);
     else
       sixteen->fill(TPixel64(50000, 40000, 20000, 60000));
@@ -380,6 +425,92 @@ void printIntegerMatrix(std::ostream* pixels) {
   }
 }
 
+template <class Pixel>
+TRasterPT<Pixel> renderTiledCase(bool directional, bool matte, double softness,
+                                 bool transformed, int tileSide) {
+  Fixture f;
+  f.settings.m_bpp        = sizeof(Pixel) * 8;
+  f.source->smoothPattern = f.matte->smoothPattern = true;
+  f.matte->shift                                   = 7;
+  if (directional) setDirectional(f.fx);
+  if (matte) f.fx.connect("Matte", f.matte);
+  if (transformed)
+    f.settings.m_affine =
+        TTranslation(0.25, -0.375) * TRotation(23.0) * TScale(0.625);
+  setDouble(f.fx, "softness", softness);
+  setDouble(f.fx, "lightRadius", 35.0);
+  const int width = 55, height = 49;
+  TRasterPT<Pixel> result(width, height);
+  // tileSide == 0 is one complete output image. Other sizes deliberately
+  // leave partial tiles at the right and top boundaries.
+  const int step = tileSide > 0 ? tileSide : std::max(width, height);
+  for (int y = 0; y < height; y += step) {
+    for (int x = 0; x < width; x += step) {
+      TRasterPT<Pixel> raster(std::min(step, width - x),
+                              std::min(step, height - y));
+      TTile tile(raster, TPointD(-7 + x, -6 + y));
+      f.fx.compute(tile, 0, f.settings);
+      raster->lock();
+      result->lock();
+      for (int j = 0; j < raster->getLy(); ++j)
+        std::copy(raster->pixels(j), raster->pixels(j) + raster->getLx(),
+                  result->pixels(y + j) + x);
+      result->unlock();
+      raster->unlock();
+    }
+  }
+  require(f.source->computeCalls > 0,
+          "Tiling comparison reused another fixture's cached Source");
+  return result;
+}
+
+template <class Pixel>
+void compareTiledPixels(const TRasterPT<Pixel>& whole,
+                        const TRasterPT<Pixel>& tiled) {
+  const double tolerance = Pixel::maxChannelValue == 1 ? 2e-6 : 0.0;
+  whole->lock();
+  tiled->lock();
+  bool equal = true;
+  for (int y = 0; y < whole->getLy(); ++y) {
+    for (int x = 0; x < whole->getLx(); ++x) {
+      const Pixel& a = whole->pixels(y)[x];
+      const Pixel& b = tiled->pixels(y)[x];
+      for (double delta : {double(a.r) - b.r, double(a.g) - b.g,
+                           double(a.b) - b.b, double(a.m) - b.m})
+        equal = equal && std::isfinite(delta) && std::abs(delta) <= tolerance;
+      equal = equal && a.m == b.m;
+    }
+  }
+  tiled->unlock();
+  whole->unlock();
+  require(equal, "Separate output tiles differ from the whole-image render");
+}
+
+template <class Pixel>
+void testTilingForDepth() {
+  for (bool directional : {false, true}) {
+    for (bool matte : {false, true}) {
+      for (double softness : {0.0, 3.125}) {
+        for (bool transformed : {false, true}) {
+          const auto whole = renderTiledCase<Pixel>(directional, matte,
+                                                    softness, transformed, 0);
+          for (int tileSide : {7, 19}) {
+            const auto tiled = renderTiledCase<Pixel>(
+                directional, matte, softness, transformed, tileSide);
+            compareTiledPixels(whole, tiled);
+          }
+        }
+      }
+    }
+  }
+}
+
+void testTiling() {
+  testTilingForDepth<TPixel32>();
+  testTilingForDepth<TPixel64>();
+  testTilingForDepth<TPixelF>();
+}
+
 #ifdef LIGHT_SHADING_TEST_PADDING
 void testPaddedDimensions() {
   const int maximum = std::numeric_limits<int>::max();
@@ -427,6 +558,7 @@ int main(int argc, char** argv) {
       {"no-op", testNoOpExtremeRadius},
       {"active-float", testActiveFloat},
       {"integer", testIntegerShading},
+      {"tiling", testTiling},
 #ifdef LIGHT_SHADING_TEST_PADDING
       {"padding", testPaddedDimensions},
 #endif

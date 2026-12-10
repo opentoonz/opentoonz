@@ -37,7 +37,8 @@
 //    alpha for the shape and multiplies the shading.
 //
 // Shadow multiplies the colour with the Shade Color, light screens the
-// Highlight Color over it. Dark line pixels can be left untouched.
+// Highlight Color over it. Protect Lines uses a luminance threshold, so it
+// protects dark paint as well as dark ink; it does not identify line styles.
 //
 // Limits: CPU only, and the normals come from the alpha of one image; there is
 // no depth information, so an overlapping part of the drawing is not shaded

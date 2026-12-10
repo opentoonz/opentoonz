@@ -72,7 +72,7 @@ foreach(bpp 32 64 128)
 endforeach()
 
 set(LIGHT_SHADING_CASES radius-overflow radius-boundary memory hdr no-op active-float
-    integer integer-matrix)
+    integer integer-matrix tiling)
 option(LIGHT_SHADING_TEST_PADDING "Test the new padding helper; disable for the original PR" ON)
 if(LIGHT_SHADING_TEST_PADDING)
     target_compile_definitions(lightshadingfx_test PRIVATE LIGHT_SHADING_TEST_PADDING)

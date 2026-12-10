@@ -20,7 +20,7 @@ Inherits Iwa_SpectrumFx.
 namespace {
 const float PI = 3.14159265f;
 
-#define INF 1e20 /* less than FLT_MAX */
+#define INF 1e20f /* less than FLT_MAX */
 
 /* dt of 1d function using squared distance */
 static float* dt(float* f, int n, float a = 1.0f) {

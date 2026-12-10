@@ -37,6 +37,9 @@
 #include <QSettings>
 #include <QSplitter>
 
+#include <map>
+#include <typeindex>
+
 #undef DVAPI
 #undef DVVAR
 #ifdef TOONZQT_EXPORTS
@@ -812,7 +815,11 @@ public:
 class SettingsPage final : public QScrollArea {
   Q_OBJECT
 
-  QGridLayout *m_paramsLayout;
+  QVBoxLayout *m_pagesLayout;  //!< Holds one parameters page per style type.
+  std::map<std::pair<std::type_index, int>, QWidget *>
+      m_paramsPages;            //!< Built pages, by style type and param count.
+  QWidget *m_paramsPage;        //!< Page shown for the edited style, if any.
+  QGridLayout *m_paramsLayout;  //!< Layout of m_paramsPage, if any.
 
   QCheckBox *m_autoFillCheckBox;
   QPushButton *m_revertMyPaintButton;
@@ -826,6 +833,12 @@ class SettingsPage final : public QScrollArea {
                    //!  to be displayed.
 private:
   int getParamIndex(const QWidget *widget);
+  bool paramsMatchStyle() const;
+  void updateParamsPage();
+  QWidget *buildParamsPage();
+
+protected:
+  void showEvent(QShowEvent *) override;
 
 public:
   SettingsPage(QWidget *parent);

@@ -26,7 +26,7 @@ sanitizers for the compiled FX and test translation units. The linked OpenToonz
 libraries are not automatically rebuilt with sanitizers. No desktop window or
 OpenGL context is required.
 
-The nine direct-FX cases cover:
+The ten direct-FX cases cover:
 
 - Extreme and nonfinite Softness values, before integer conversion or allocation.
 - Existing ordinary radii and rejection when a minimum tile exceeds the render budget.
@@ -45,6 +45,13 @@ The nine direct-FX cases cover:
   Hashes use canonical BGRM channels with low bytes first; optional binary
   exports retain native raster bytes for comparisons on the same platform.
 - The exact padded-dimension integer boundary and rejection beyond it.
+- Whole-image versus separate 7- and 19-pixel output tiles: 96 comparisons
+  across 32/64/128 bpp, radial/directional, with/without Matte, zero/fractional
+  Softness, and identity/rotated-scaled transforms. The analytic source has
+  antialiased edges, a hole, fractional alpha, and negative/HDR float channels.
+  Integer pixels and alpha must match exactly; float RGB permits an absolute
+  difference of 2e-6. Unique Source aliases prevent the whole-image cache from
+  satisfying the independently rendered tiled request.
 
 Nine queued-render cases cover successful rendering, Softness 256 with a
 2 MiB tile budget, and nonfinite Softness at 32, 64, and 128 bpp. Invalid
@@ -79,3 +86,30 @@ All eighteen cases pass with the queued-render correction on the same platform
 using current-master (`ecdc40f1`) headers and matching libraries.
 These synthetic render tests do not establish full application UI behavior,
 other-platform results, or compatibility across a collection of saved scenes.
+
+The added `tiling` case has not yet been run against built OpenToonz libraries.
+The earlier eighteen-case results above belong to the original PR revision.
+
+## Windows application smoke test
+
+Use a build of this branch and a drawing with antialiased ink, bright/dark paint,
+and transparent edges. The full application checks below are still outstanding.
+
+1. Add Light > Light Shading. Move Light Point and resize Light Radius using
+   the viewer controls. Keyframe the point, radius, angle, amounts and Softness;
+   compare the FX preview and final render at several frames in both modes.
+2. Connect and disconnect a Matte, including one with soft edges. Confirm that
+   it limits shading without replacing Source alpha.
+3. Render the same frame with tiling disabled and with Small tiles. Check edges,
+   holes and internal tile boundaries with zero and nonzero Softness.
+4. Save the scene, close OpenToonz, reopen it, and render again. Confirm the
+   controls, keyframes and input connections survive and the output matches.
+5. In float rendering, use a source with RGB above one and fractional alpha.
+   Confirm zero shading amounts preserve the input; enable each amount
+   separately and verify that alpha remains unchanged.
+6. Use an excessive Softness value with Small tiles. Confirm a useful frame
+   error, then lower Softness and render successfully in the same session.
+
+Protect Lines uses luminance, so dark painted areas are protected along with
+dark ink. Directional mode estimates volume from the alpha silhouette; internal
+overlapping parts need separate shapes or Mattes to receive distinct shading.

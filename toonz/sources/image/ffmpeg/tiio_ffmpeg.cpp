@@ -781,7 +781,7 @@ TLevelReaderFFmpeg::TLevelReaderFFmpeg(const TFilePath &path)
     m_imageInfo->m_samplePerPixel = 4;
     m_imageInfo->m_dpix           = Stage::standardDpi;
     m_imageInfo->m_dpiy           = Stage::standardDpi;
-  } catch (const TImageException &e) {
+  } catch (const TImageException &) {
     delete m_ffmpegReader;
     m_ffmpegReader = nullptr;
     throw;

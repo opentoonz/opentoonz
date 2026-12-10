@@ -106,6 +106,7 @@ set(SOURCES
     blendtzfx.cpp
     blurfx.cpp
     bodyhighlightfx.cpp
+    tonehighlightfx.cpp
     bright_contfx.cpp
     calligraphicfx.cpp
     changecolorfx.cpp
@@ -121,6 +122,7 @@ set(SOURCES
     lightshadingfx.cpp
     embossfx.cpp
     erodilatefx.cpp
+    celcolorkeepfx.cpp
     externalpalettefx.cpp
     fourpointsgradientfx.cpp
     freedistortfx.cpp
@@ -128,8 +130,11 @@ set(SOURCES
     glowfx.cpp
     gradients.cpp
     hsvkeyfx.cpp
+    celcolorexpandfx.cpp
     hsvscalefx.cpp
     hsvutil.cpp
+    celmotion.cpp
+    celnoise.cpp
     kaleido.cpp
     linearwavefx.cpp
     localblurfx.cpp

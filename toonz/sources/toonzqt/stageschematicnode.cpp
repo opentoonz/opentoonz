@@ -812,7 +812,7 @@ bool StageSchematicNodePort::linkTo(SchematicPort *port, bool checkOnly) {
   if (srcNode == dstNode) return false;
 
   TStageObject *pegbar = 0, *parentPegbar = 0;
-  SchematicPort *childPort, *parentPort;
+  SchematicPort *parentPort;
   if (getType() == eStageParentPort && port->getType() == eStageChildPort) {
     pegbar       = srcNode->getStageObject();
     parentPegbar = dstNode->getStageObject();

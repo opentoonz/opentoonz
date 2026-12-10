@@ -120,6 +120,7 @@
   <Light>
     STD_backlitFx
     STD_bodyHighLightFx
+    STD_toneHighlightFx
     STD_castShadowFx
     STD_dropShadowFx
     STD_lightShadingFx
@@ -137,7 +138,9 @@
   </Light>
   <Matte>
     STD_erodeDilateFx
+    STD_celColorKeepFx
     STD_hsvKeyFx
+    STD_celColorExpandFx
     inFx
     outFx
     STD_rgbKeyFx
