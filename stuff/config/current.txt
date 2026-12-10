@@ -1897,4 +1897,5 @@
   <item>"STD_naru_LazyBrushFx.scr_type" 	"Scribble Type"		</item>
   <item>"STD_naru_LazyBrushFx.lambda"	 	"Scribble Softness"		</item>
 
-</stringtable>
+</stringtable> 
+
