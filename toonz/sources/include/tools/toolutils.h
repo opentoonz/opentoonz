@@ -45,6 +45,7 @@ class TVectorImageP;
 class TTileSetCM32;
 class TTileSetFullColor;
 class TStageObjectSpline;
+class TXshCellColumn;
 
 //===================================================================
 
@@ -524,6 +525,15 @@ TRasterPT<PIXEL> rotate90(const TRasterPT<PIXEL> &ras, bool toRight) {
 bool DVAPI doUpdateXSheet(TXshSimpleLevel *sl, std::vector<TFrameId> oldFids,
                           std::vector<TFrameId> newFids, TXsheet *xsh,
                           std::vector<TXshChildLevel *> &childLevels);
+
+//! The drawing number given to a new drawing in a column at \b row when the
+//! level is not renumbered: \b row + 1, with a letter added if it is taken.
+TFrameId DVAPI getNewFrameId(TXshSimpleLevel *sl, int row);
+
+//! The drawing number which follows the drawings above \b row in the column,
+//! from row \b r0; \b maxFId receives the highest of those drawings.
+TFrameId DVAPI getDesiredFId(TXshCellColumn *column, int r0,
+                             TXshSimpleLevel *sl, int row, TFrameId &maxFId);
 
 bool DVAPI renumberForInsertFId(TXshSimpleLevel *sl, const TFrameId &fid,
                                 const TFrameId &maxFid, TXsheet *xsh);

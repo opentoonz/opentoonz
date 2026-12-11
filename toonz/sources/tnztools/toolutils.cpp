@@ -33,6 +33,7 @@
 #include "toonz/preferences.h"
 #include "toonz/palettecontroller.h"
 #include "toonz/txshchildlevel.h"
+#include "toonz/txshcolumn.h"
 #include "toonz/stage2.h"
 #include "toonz/autoclose.h"
 
@@ -1893,6 +1894,48 @@ bool ToolUtils::doUpdateXSheet(TXshSimpleLevel *sl,
     }
   }
   return ret;
+}
+
+//-----------------------------------------------------------------------------
+
+TFrameId ToolUtils::getNewFrameId(TXshSimpleLevel *sl, int row) {
+  TFrameId fid(row + 1);
+  if (sl->isFid(fid)) {
+    fid = TFrameId(fid.getNumber(), 'a');
+    while (fid.getLetter().toUtf8().at(0) < 'z' && sl->isFid(fid))
+      fid = TFrameId(fid.getNumber(), fid.getLetter().toUtf8().at(0) + 1);
+  }
+  return fid;
+}
+
+//-----------------------------------------------------------------------------
+
+TFrameId ToolUtils::getDesiredFId(TXshCellColumn *column, int r0,
+                                  TXshSimpleLevel *sl, int row,
+                                  TFrameId &maxFId) {
+  // search upper cells in the current column and return the next fids to be
+  // inserted if the maximum fid has no suffix it returns next number, otherwise
+  // returns next suffix.
+  maxFId = TFrameId(0);
+  // in case inserting a new frame on the top
+  if (row <= r0) return TFrameId(1);
+  TFrameId neighborFId;
+  for (int r = row - 1; r >= r0; r--) {
+    if (sl != column->getCell(r).getSimpleLevel()) continue;
+    TFrameId tmpFId = column->getCell(r).getFrameId();
+    if (neighborFId.isEmptyFrame()) neighborFId = tmpFId;
+    if (maxFId < tmpFId) maxFId = tmpFId;
+  }
+
+  QByteArray suffix = maxFId.getLetter().toUtf8();
+  // increment letter
+  if (suffix.size() == 1 &&
+      ((suffix.at(0) >= 'A' && suffix.at(0) < 'Z') ||
+       (suffix.at(0) >= 'a' && suffix.at(0) < 'z')) &&
+      maxFId == neighborFId) {
+    return TFrameId(maxFId.getNumber(), suffix.at(0) + 1);
+  } else
+    return TFrameId(maxFId.getNumber() + 1);
 }
 
 //-----------------------------------------------------------------------------

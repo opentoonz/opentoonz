@@ -19,8 +19,10 @@
 
 // TnzLib includes
 #include "toonz/preferences.h"
+#include "toonz/sceneproperties.h"
 #include "toonz/tcolumnhandle.h"
 #include "toonz/tframehandle.h"
+#include "toonz/toonzscene.h"
 #include "toonz/tscenehandle.h"
 #include "toonz/txshcell.h"
 #include "toonz/txsheet.h"
@@ -28,6 +30,9 @@
 #include "toonz/txshlevelcolumn.h"
 #include "toonz/txshlevelhandle.h"
 #include "toonz/txshsimplelevel.h"
+
+// TnzTools includes
+#include "tools/toolutils.h"
 
 // TnzCore includes
 #include "tundo.h"
@@ -318,6 +323,80 @@ public:
 
 //-----------------------------------------------------------------------------
 
+//! Drawings renumbered to make room for a new one.
+class RenumberUndo final : public TUndo {
+  TXshSimpleLevelP m_level;
+  std::vector<TFrameId> m_oldFids, m_newFids;
+
+  void renumber(const std::vector<TFrameId> &from,
+                const std::vector<TFrameId> &to) const {
+    TApp *app    = TApp::instance();
+    TXsheet *xsh = app->getCurrentScene()->getScene()->getTopXsheet();
+    std::vector<TXshChildLevel *> childLevels;
+    ToolUtils::doUpdateXSheet(m_level.getPointer(), from, to, xsh, childLevels);
+    m_level->renumber(to);
+    m_level->setDirtyFlag(true);
+    app->getCurrentLevel()->notifyLevelChange();
+    notifyTweensChanged();
+  }
+
+public:
+  RenumberUndo(TXshSimpleLevel *level, const std::vector<TFrameId> &oldFids,
+               const std::vector<TFrameId> &newFids)
+      : m_level(level), m_oldFids(oldFids), m_newFids(newFids) {}
+
+  void undo() const override { renumber(m_newFids, m_oldFids); }
+  void redo() const override { renumber(m_oldFids, m_newFids); }
+
+  int getSize() const override {
+    return sizeof(*this) +
+           int((m_oldFids.size() + m_newFids.size()) * sizeof(TFrameId));
+  }
+  QString getHistoryString() override {
+    return QObject::tr("Renumber Drawings");
+  }
+  int getHistoryType() override { return HistoryType::Xsheet; }
+};
+
+//-----------------------------------------------------------------------------
+
+//! The number of a new drawing for the cell at \b row, chosen as when a tool
+//! creates one in a hold cell: with Auto Renumber, it follows the drawings
+//! above it in the column and the drawings after it are renumbered to make
+//! room, with an undo added for that.
+TFrameId newDrawingFId(TXshSimpleLevel *level, TXshCellColumn *column,
+                       int row) {
+  const Preferences *pref = Preferences::instance();
+  ToonzScene *scene       = TApp::instance()->getCurrentScene()->getScene();
+  bool animationSheet     = pref->isAnimationSheetEnabled();
+  TFrameId fid;
+  if (pref->isAutorenumberEnabled()) {
+    TFrameId maxFid;
+    if (animationSheet) {
+      fid    = TFrameId(row + 1);
+      maxFid = TFrameId(row);
+    } else {
+      int r0, r1;
+      column->getRange(r0, r1);
+      fid = ToolUtils::getDesiredFId(column, r0, level, row, maxFid);
+    }
+    std::vector<TFrameId> oldFids, newFids;
+    level->getFids(oldFids);
+    if (ToolUtils::renumberForInsertFId(level, fid, maxFid,
+                                        scene->getTopXsheet())) {
+      level->getFids(newFids);
+      level->setDirtyFlag(true);
+      TUndoManager::manager()->add(new RenumberUndo(level, oldFids, newFids));
+    }
+  } else
+    fid = animationSheet ? ToolUtils::getNewFrameId(level, row)
+                         : level->index2fid(level->getFrameCount());
+  level->formatFId(fid, scene->getProperties()->formatTemplateFIdForInput());
+  return fid;
+}
+
+//-----------------------------------------------------------------------------
+
 void pasteAsDrawings() {
   TApp *app                 = TApp::instance();
   TCellSelection *selection = dynamic_cast<TCellSelection *>(
@@ -403,8 +482,7 @@ void ShapeTweenCmd::setShapeTweens(TXshLevelColumn *column,
 //-----------------------------------------------------------------------------
 
 int ShapeTweenCmd::convertToDrawings(int r0, int c0, int r1, int c1) {
-  TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
-  std::map<TXshSimpleLevel *, int> lastNumber;
+  TXsheet *xsh  = TApp::instance()->getCurrentXsheet()->getXsheet();
   int converted = 0;
 
   TUndoManager::manager()->beginBlock();
@@ -414,9 +492,16 @@ int ShapeTweenCmd::convertToDrawings(int r0, int c0, int r1, int c1) {
 
     // What each tween cell shows, worked out before anything changes. A hold
     // shares the drawing made for its pose.
-    std::unique_ptr<BakedDrawingsUndo> drawings(new BakedDrawingsUndo);
-    std::vector<std::pair<int, TXshCell>> conversions;
-    std::map<std::pair<int, int>, TXshCell> made;  // by tween start and pose
+    struct Conversion {
+      int row, end;              // the row, and the end of its tween
+      std::pair<int, int> pose;  // its tween's start and its pose row
+    };
+    struct Pose {
+      TXshSimpleLevel *level;
+      TImageP image;
+    };
+    std::vector<Conversion> conversions;
+    std::map<std::pair<int, int>, Pose> poses;
     bool readOnly = false;
     for (int row = r0; row <= r1; ++row) {
       if (!ShapeTweens::isTweenCell(xsh, row, col)) continue;
@@ -427,25 +512,17 @@ int ShapeTweenCmd::convertToDrawings(int r0, int c0, int r1, int c1) {
         readOnly = true;
         break;
       }
-      auto key   = std::make_pair(tween.m_startRow, tween.getPoseRow(row));
-      auto found = made.find(key);
-      if (found == made.end()) {
+      auto pose = std::make_pair(tween.m_startRow, tween.getPoseRow(row));
+      if (!poses.count(pose)) {
         TImageP shown = ShapeTweens::generate(
             a, column->getCell(tween.m_endRow), tween, row);
         // A hold of key A shows it; else no in-between could be made
-        if (!shown && key.second == tween.m_startRow) shown = a.getImage(false);
+        if (!shown && pose.second == tween.m_startRow)
+          shown = a.getImage(false);
         if (!shown) continue;
-        auto number = lastNumber.find(level);
-        if (number == lastNumber.end())
-          number = lastNumber
-                       .insert(std::make_pair(level,
-                                              level->getLastFid().getNumber()))
-                       .first;
-        TFrameId fid(++number->second);
-        drawings->add({level, fid, TImageP(shown->cloneImage())});
-        found = made.insert(std::make_pair(key, TXshCell(level, fid))).first;
+        poses[pose] = {level, TImageP(shown->cloneImage())};
       }
-      conversions.push_back(std::make_pair(row, found->second));
+      conversions.push_back({row, tween.m_endRow, pose});
     }
     if (readOnly) {
       DVGui::warning(QObject::tr("The level is not editable."));
@@ -453,21 +530,36 @@ int ShapeTweenCmd::convertToDrawings(int r0, int c0, int r1, int c1) {
     }
     if (conversions.empty()) continue;
 
-    // Each converted cell is a key now: the cells after it in its tween hold
-    // its drawing, and the tween is split there.
+    // Each converted cell is a key now: it and the cells after it in its tween
+    // hold its new drawing. The drawings are made from the top, each numbered
+    // after the drawings above it in the column.
+    std::map<std::pair<int, int>, TXshCell> made;
+    for (const Conversion &conversion : conversions) {
+      auto found = made.find(conversion.pose);
+      if (found == made.end()) {
+        const Pose &pose = poses[conversion.pose];
+        TFrameId fid     = newDrawingFId(pose.level, column, conversion.row);
+        BakedDrawingsUndo *drawing = new BakedDrawingsUndo;
+        drawing->add({pose.level, fid, pose.image});
+        drawing->redo();
+        TUndoManager::manager()->add(drawing);
+        found = made.insert({conversion.pose, TXshCell(pose.level, fid)}).first;
+      }
+      int count = conversion.end - conversion.row;
+      std::vector<TXshCell> before(count), after(count, found->second);
+      column->getCells(conversion.row, count, before.data());
+      ShapeTweenCellsUndo *cells =
+          new ShapeTweenCellsUndo(column, conversion.row, before, after);
+      cells->redo();
+      TUndoManager::manager()->add(cells);
+    }
+
+    // Split the tweens at the converted cells
     std::vector<TShapeTween> tweens = column->getShapeTweens();
-    int first = conversions.front().first, last = first;
-    for (const TShapeTween &tween : tweens)
-      if (tween.contains(conversions.back().first)) last = tween.m_endRow - 1;
-    std::vector<TXshCell> before(last - first + 1);
-    column->getCells(first, (int)before.size(), before.data());
-    std::vector<TXshCell> after = before;
-    for (const auto &conversion : conversions) {
-      int row = conversion.first;
+    for (const Conversion &conversion : conversions) {
+      int row = conversion.row;
       for (size_t i = 0; i < tweens.size(); ++i) {
         if (!tweens[i].contains(row) || row == tweens[i].m_startRow) continue;
-        for (int r = row; r < tweens[i].m_endRow; ++r)
-          after[r - first] = conversion.second;
         std::vector<TShapeTween> halves = ShapeTweens::split(tweens[i], row);
         tweens.erase(tweens.begin() + i);
         tweens.insert(tweens.begin() + i, halves.begin(), halves.end());
@@ -476,32 +568,19 @@ int ShapeTweenCmd::convertToDrawings(int r0, int c0, int r1, int c1) {
     }
     // Drop the parts of split tweens left holding one drawing, as between a
     // pose and its hold
-    auto cellAt = [&](int row) {
-      return row >= first && row <= last ? after[row - first]
-                                         : column->getCell(row);
-    };
     auto isConverted = [&](int row) {
-      return std::any_of(
-          conversions.begin(), conversions.end(),
-          [row](const std::pair<int, TXshCell> &c) { return c.first == row; });
+      return std::any_of(conversions.begin(), conversions.end(),
+                         [row](const Conversion &c) { return c.row == row; });
     };
     tweens.erase(std::remove_if(tweens.begin(), tweens.end(),
                                 [&](const TShapeTween &tween) {
                                   return (isConverted(tween.m_startRow) ||
                                           isConverted(tween.m_endRow)) &&
-                                         cellAt(tween.m_startRow) ==
-                                             cellAt(tween.m_endRow);
+                                         column->getCell(tween.m_startRow) ==
+                                             column->getCell(tween.m_endRow);
                                 }),
                  tweens.end());
 
-    if (!drawings->isEmpty()) {
-      drawings->redo();
-      TUndoManager::manager()->add(drawings.release());
-    }
-    ShapeTweenCellsUndo *cells =
-        new ShapeTweenCellsUndo(column, first, before, after);
-    cells->redo();
-    TUndoManager::manager()->add(cells);
     setShapeTweens(column, tweens, QObject::tr("Convert inbetween to drawing"));
     converted += (int)conversions.size();
   }
