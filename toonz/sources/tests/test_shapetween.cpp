@@ -865,6 +865,19 @@ void keyScopesShowTheSameFrames() {
   sl->release();
 }
 
+//------------------------------------------------------------------------------
+
+//! Undos of baked drawings are sized by them, so a few don't fill the history.
+void bakedDrawingsAreMeasured() {
+  std::vector<TVectorImageP> drawings = movingSquares(2);
+  TVectorImageP frame = TInbetween(drawings[0], drawings[1]).tween(0.5);
+  int size            = ShapeTweens::imageMemorySize(frame);
+  CHECK(size > 0 && size < 64 * 1024);
+  addRect(frame, 0, 100, 40, 40);
+  CHECK(ShapeTweens::imageMemorySize(frame) > size);
+  CHECK(ShapeTweens::imageMemorySize(TImageP()) == 0);
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -888,5 +901,6 @@ int main(int argc, char *argv[]) {
   outlineEditsInvalidateFramesAndAliases();
   framesStayWhileADragEditsAKey();
   keyScopesShowTheSameFrames();
+  bakedDrawingsAreMeasured();
   return testing::testResult("shape tween");
 }

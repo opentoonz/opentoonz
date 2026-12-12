@@ -46,6 +46,7 @@
 #include <QPushButton>
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <memory>
 
@@ -282,8 +283,10 @@ public:
   }
 
   int getSize() const override {
-    // An estimate: vector drawings have no cheap measure
-    return sizeof(*this) + int(m_drawings.size()) * (1 << 20);
+    size_t size = sizeof(*this) + m_drawings.capacity() * sizeof(Drawing);
+    for (const Drawing &d : m_drawings)
+      size += ShapeTweens::imageMemorySize(d.image);
+    return int(std::min(size, size_t((std::numeric_limits<int>::max)())));
   }
   QString getHistoryString() override {
     return QObject::tr("Bake Shape Tween Drawings");

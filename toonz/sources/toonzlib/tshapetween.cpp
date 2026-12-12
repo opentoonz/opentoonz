@@ -25,6 +25,7 @@
 #include <atomic>
 #include <cstring>
 #include <iomanip>
+#include <limits>
 #include <list>
 #include <locale>
 #include <memory>
@@ -247,6 +248,18 @@ int ShapeTweens::ColumnSnapshot::memorySize() const {
       bytes += tween.m_holds.size() * (sizeof(int) + 3 * sizeof(void *));
   }
   return static_cast<int>(bytes);
+}
+
+int ShapeTweens::imageMemorySize(const TImageP &image) {
+  TVectorImageP vi = image;
+  if (!vi) return 0;
+  size_t bytes = sizeof(TVectorImage);
+  for (UINT i = 0; i < vi->getStrokeCount(); ++i)
+    bytes += sizeof(TStroke) +
+             vi->getStroke(i)->getControlPointCount() * sizeof(TThickPoint);
+  bytes += vi->getRegionCount() * sizeof(TRegion);
+  return static_cast<int>(
+      std::min(bytes, size_t((std::numeric_limits<int>::max)())));
 }
 
 //=============================================================================

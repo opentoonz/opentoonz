@@ -123,6 +123,11 @@ DVAPI bool findRange(const TXshCellColumn *column, int row, int &startRow,
 DVAPI TImageP generate(const TXshCell &a, const TXshCell &b,
                        const TShapeTween &tween, int row);
 
+//! An estimate of the memory held by \b image, for undo sizes: the control
+//! points of a Toonz Vector drawing's strokes, and its regions. Zero for other
+//! images.
+DVAPI int imageMemorySize(const TImageP &image);
+
 //! The generated frame the column shows at \b row, or an empty pointer when the
 //! cell shows its own drawing. The image is shared: don't modify it.
 DVAPI TImageP getTweenedImage(const TXshLevelColumn *column, int row);
