@@ -627,100 +627,56 @@ public:
 //============================================================
 class DrawingSubtitutionUndo final : public TUndo {
 private:
-  int m_direction, m_row, m_col;
-  TCellSelection::Range m_range;
-  bool m_selected;
+  int m_direction;
+  //! The cells changed, as row and column, each column from the top. A cell of
+  //! a shape tween brings all the cells of its key A, so the tween keeps one
+  //! drawing.
+  std::vector<std::pair<int, int>> m_cells;
   std::vector<std::pair<int, int>> emptyCells;
 
 public:
-  DrawingSubtitutionUndo(int dir, TCellSelection::Range range, int row, int col,
-                         bool selected)
-      : m_direction(dir)
-      , m_range(range)
-      , m_row(row)
-      , m_col(col)
-      , m_selected(selected) {
+  DrawingSubtitutionUndo(int dir, TCellSelection::Range range, bool selected)
+      : m_direction(dir) {
     TXsheet *xsh = TApp::instance()->getCurrentScene()->getScene()->getXsheet();
-    int tempCol, tempRow;
-    int c = m_range.m_c0;
-    int r = m_range.m_r0;
-    while (c <= m_range.m_c1) {
-      tempCol = c;
-      while (r <= m_range.m_r1) {
-        tempRow = r;
-        if (xsh->getCell(tempRow, tempCol).isEmpty()) {
-          emptyCells.push_back(std::make_pair(tempRow, tempCol));
+    for (int c = range.m_c0; c <= range.m_c1; ++c) {
+      int nextRow = 0;  // the first row not added yet
+      for (int r = range.m_r0; r <= range.m_r1; ++r) {
+        int r0, r1;
+        ShapeTweens::getKeyRows(xsh, r, c, r0, r1);
+        for (int row = std::max(r0, nextRow); row < r1; ++row) {
+          m_cells.push_back(std::make_pair(row, c));
+          if (selected && xsh->getCell(row, c).isEmpty())
+            emptyCells.push_back(std::make_pair(row, c));
         }
-        r++;
+        nextRow = std::max(nextRow, r1);
       }
-      r = m_range.m_r0;
-      c++;
     }
   }
 
   void undo() const override {
     TXsheet *xsh = TApp::instance()->getCurrentScene()->getScene()->getXsheet();
-
-    if (!m_selected) {
-      changeDrawing(-m_direction, m_row, m_col);
-      TApp::instance()->getCurrentScene()->setDirtyFlag(true);
-      TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
-      return;
-    }
-    int col, row;
-    int c = m_range.m_c0;
-    int r = m_range.m_r0;
-    while (c <= m_range.m_c1) {
-      col = c;
-      while (r <= m_range.m_r1) {
-        row        = r;
-        bool found = false;
-        for (int i = 0; i < emptyCells.size(); i++) {
-          if (emptyCells[i].first == row && emptyCells[i].second == col) {
-            xsh->clearCells(row, col);
-            found = true;
-          }
-        }
-        if (found) {
-          r++;
-          continue;
-        }
-        changeDrawing(-m_direction, row, col);
-        r++;
-      }
-      r = m_range.m_r0;
-      c++;
+    for (const std::pair<int, int> &cell : m_cells) {
+      if (std::find(emptyCells.begin(), emptyCells.end(), cell) !=
+          emptyCells.end())
+        xsh->clearCells(cell.first, cell.second);
+      else
+        changeDrawing(-m_direction, cell.first, cell.second);
     }
     TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
     TApp::instance()->getCurrentScene()->setDirtyFlag(true);
   }
 
   void redo() const override {
-    if (!m_selected) {
-      changeDrawing(m_direction, m_row, m_col);
-      TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
-      TApp::instance()->getCurrentScene()->setDirtyFlag(true);
-      return;
-    }
-
-    int col, row;
-    int c = m_range.m_c0;
-    int r = m_range.m_r0;
-    while (c <= m_range.m_c1) {
-      col = c;
-      while (r <= m_range.m_r1) {
-        row = r;
-        changeDrawing(m_direction, row, col);
-        r++;
-      }
-      r = m_range.m_r0;
-      c++;
-    }
+    for (const std::pair<int, int> &cell : m_cells)
+      changeDrawing(m_direction, cell.first, cell.second);
     TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
     TApp::instance()->getCurrentScene()->setDirtyFlag(true);
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + int((m_cells.size() + emptyCells.size()) *
+                               sizeof(std::pair<int, int>));
+  }
 
   QString getHistoryString() override {
     return QObject::tr("Change current drawing %1")
@@ -770,6 +726,10 @@ public:
 
     for (int c = m_range.m_c0; c <= m_range.m_c1; c++) {
       for (int r = m_range.m_r0; r <= m_range.m_r1; r++) {
+        // A cell of a shape tween changes with all the cells of its key A
+        int keyStart, keyEnd;
+        ShapeTweens::getKeyRows(xsh, r, c, keyStart, keyEnd);
+        r                 = keyStart;
         TXshCell baseCell = xsh->getCell(r, c);
 
         // Find the 1st populated cell in the column
@@ -950,9 +910,13 @@ static void drawingSubstituion(int dir) {
   int col = TTool::getApplication()->getCurrentColumn()->getColumnIndex();
   if (col == -1) col = 0;
   if (range.m_c0 == -1) range.m_c0 = 0;
-  
+
+  if (!selected) {
+    range.m_r0 = range.m_r1 = row;
+    range.m_c0 = range.m_c1 = col;
+  }
   DrawingSubtitutionUndo *undo =
-      new DrawingSubtitutionUndo(dir, range, row, col, selected);
+      new DrawingSubtitutionUndo(dir, range, selected);
   TUndoManager::manager()->add(undo);
 
   undo->redo();

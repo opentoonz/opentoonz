@@ -629,6 +629,24 @@ bool ShapeTweens::isTweenCell(const TXsheet *xsh, int row, int col) {
   return tween && row > tween->m_startRow && isValid(lc, *tween);
 }
 
+void ShapeTweens::getKeyRows(const TXsheet *xsh, int row, int col,
+                             int &startRow, int &endRow) {
+  TXshColumn *column        = xsh && col >= 0 ? xsh->getColumn(col) : nullptr;
+  const TXshLevelColumn *lc = column ? column->getLevelColumn() : nullptr;
+  const TShapeTween *tween  = lc ? lc->getShapeTween(row) : nullptr;
+  startRow                  = row;
+  endRow                    = row + 1;
+  if (!tween) return;
+  // The cells decide, not the tween's validity: that is lost while key A is the
+  // same drawing as B, as when a substitution passes through it
+  const TXshCell a = lc->getCell(tween->m_startRow);
+  if (a.isEmpty()) return;
+  for (int r = tween->m_startRow + 1; r < tween->m_endRow; ++r)
+    if (lc->getCell(r) != a) return;
+  startRow = tween->m_startRow;
+  endRow   = tween->m_endRow;
+}
+
 //-----------------------------------------------------------------------------
 
 std::vector<ShapeTweens::PairStroke> ShapeTweens::getPairStrokes(

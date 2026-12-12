@@ -437,6 +437,52 @@ void stepsKeepChainedTweensValid() {
   sl->release();
 }
 
+//! A drawing substitution on a cell of a tween changes all the cells of its
+//! key A, so the tween keeps one drawing.
+void substitutionsChangeTheWholeKey() {
+  std::vector<TVectorImageP> drawings = movingSquares(3);
+  TXshSimpleLevel *sl                 = makeLevel(drawings);
+  sl->addRef();
+  TXsheet *xsh = new TXsheet;
+  xsh->addRef();
+  // 1 on rows 0-3, 2 on rows 4-9, 1 on row 10: tweens 1 > 2 and 2 > 1.
+  for (int r = 0; r < 4; ++r) xsh->setCell(r, 0, TXshCell(sl, TFrameId(1)));
+  for (int r = 4; r < 10; ++r) xsh->setCell(r, 0, TXshCell(sl, TFrameId(2)));
+  xsh->setCell(10, 0, TXshCell(sl, TFrameId(1)));
+  TXshLevelColumn *column = xsh->getColumn(0)->getLevelColumn();
+  column->setShapeTweens({TShapeTween(0, 4), TShapeTween(4, 10)});
+  auto keyRows = [&](int row, int startRow, int endRow) {
+    int r0, r1;
+    ShapeTweens::getKeyRows(xsh, row, 0, r0, r1);
+    return r0 == startRow && r1 == endRow;
+  };
+
+  // The shared key, and an in-between of the tween it starts.
+  CHECK(keyRows(4, 4, 10));
+  CHECK(keyRows(7, 4, 10));
+  CHECK(keyRows(2, 0, 4));
+  CHECK(keyRows(10, 10, 11));  // after the tweens
+  // Changing those cells keeps both tweens valid: 1 > 3 > 1.
+  for (int r = 4; r < 10; ++r) xsh->setCell(r, 0, TXshCell(sl, TFrameId(3)));
+  for (const TShapeTween &tween : column->getShapeTweens())
+    CHECK(ShapeTweens::isValid(column, tween));
+  // Passing through drawing 1 makes both tweens 1 > 1, invalid, yet the key
+  // still changes as one, and the next drawing makes them valid again.
+  for (int r = 4; r < 10; ++r) xsh->setCell(r, 0, TXshCell(sl, TFrameId(1)));
+  CHECK(!ShapeTweens::isValid(column, column->getShapeTweens()[1]));
+  CHECK(keyRows(7, 4, 10));
+  CHECK(keyRows(2, 0, 4));
+  for (int r = 4; r < 10; ++r) xsh->setCell(r, 0, TXshCell(sl, TFrameId(2)));
+  for (const TShapeTween &tween : column->getShapeTweens())
+    CHECK(ShapeTweens::isValid(column, tween));
+  // A cell of a tween whose cells differ changes alone.
+  xsh->setCell(4, 0, TXshCell(sl, TFrameId(3)));
+  CHECK(keyRows(7, 7, 8));
+
+  xsh->release();
+  sl->release();
+}
+
 void tweensFollowInsertedAndRemovedCells() {
   std::vector<TVectorImageP> drawings = movingSquares(2);
   TXshSimpleLevel *sl                 = makeLevel(drawings);
@@ -892,6 +938,7 @@ int main(int argc, char *argv[]) {
   keysShowTheirPairStroke();
   tweensFollowInsertedAndRemovedCells();
   stepsKeepChainedTweensValid();
+  substitutionsChangeTheWholeKey();
   undoRestoresTheTweenDisplacedByPaste();
   undoRestoresTheTweenRolledUp();
   splittingATweenKeepsItsSettings();

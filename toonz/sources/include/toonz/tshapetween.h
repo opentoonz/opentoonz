@@ -163,6 +163,13 @@ DVAPI bool showSameImage(const TXsheet *xsh, int row0, int row1, int col);
 //! drawing would reach key A.
 DVAPI bool isTweenCell(const TXsheet *xsh, int row, int col);
 
+//! The rows whose cells change with the cell at \b row, as by a drawing
+//! substitution: all the cells of key A when the row lies in a tween whose
+//! cells all still hold it, even if key B is the same drawing; or else the row
+//! alone. \b endRow is exclusive.
+DVAPI void getKeyRows(const TXsheet *xsh, int row, int col, int &startRow,
+                      int &endRow);
+
 //! The tweens which replace \b tween once the cell at \b row holds a drawing
 //! of its own: one from key A to it and one from it to key B (those with
 //! in-between rows left), each keeping the settings.
