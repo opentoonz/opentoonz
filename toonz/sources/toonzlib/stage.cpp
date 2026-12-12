@@ -450,9 +450,9 @@ void StageBuilder::addCell(PlayerSet &players, ToonzScene *scene, TXsheet *xsh,
     } else
       player.m_dpiAff = sl ? getDpiAffine(sl, cell.m_frameId) : TAffine();
 
-    // A shape tween draws a generated vector image instead of the drawing
+    // A shape tween draws a generated vector image instead of the drawing,
+    // rasterized as it would be
     if (sl) player.m_tweenImage = ShapeTweens::getTweenedImage(xsh, row, col);
-    if (player.m_tweenImage) player.m_dpiAff = getDpiAffine(sl, cell.m_frameId);
 
     player.m_onionSkinDistance = m_onionSkinDistance;
     player.m_onionSkinOpacity  = m_onionSkinOpacity;

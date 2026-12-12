@@ -51,7 +51,15 @@ Stage::Player::Player()
 //-----------------------------------------------------------------------------
 
 TImageP Stage::Player::image() const {
-  if (m_tweenImage) return m_tweenImage;
+  if (m_tweenImage) {
+    // Rasterized as the drawings are
+    if (TXshSimpleLevel::m_rasterizePli && m_xsh &&
+        !(m_isCurrentColumn && m_isCurrentXsheetLevel))
+      return rasterizeVectorImage(
+          m_tweenImage,
+          m_xsh->getStageObjectTree()->getCurrentCamera()->getDpi());
+    return m_tweenImage;
+  }
   if (!m_sl) return TImageP();
 
   std::string id = m_sl->getImageId(m_fid);
