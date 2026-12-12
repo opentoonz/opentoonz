@@ -51,6 +51,7 @@ Stage::Player::Player()
 //-----------------------------------------------------------------------------
 
 TImageP Stage::Player::image() const {
+  if (m_tweenImage) return m_tweenImage;
   if (!m_sl) return TImageP();
 
   std::string id = m_sl->getImageId(m_fid);

@@ -167,6 +167,7 @@ endif()
 set(HEADERS
     ${MOC_HEADERS}
     celldata.h
+    shapetweencommand.h
     cellkeyframedata.h
     cellkeyframeselection.h
     cellselection.h
@@ -345,6 +346,7 @@ set(SOURCES
     svnpurgedialog.cpp
     vcrcommand.cpp
     xsheetcmd.cpp
+    shapetweencommand.cpp
     celldata.cpp
     drawingdata.cpp
     filedata.cpp

@@ -16,6 +16,7 @@
 #include "locatorpopup.h"
 #include "cellselection.h"
 #include "styleshortcutswitchablepanel.h"
+#include "shapetweencommand.h"
 
 #if defined(x64)
 #include "stopmotion.h"
@@ -47,6 +48,7 @@
 #include "toonz/dpiscale.h"
 #include "toonz/tstageobjecttree.h"
 #include "toonz/txshsimplelevel.h"
+#include "toonz/tshapetween.h"
 #include "toonzqt/selection.h"
 #include "toonzqt/imageutils.h"
 #include "toonzqt/dvdialog.h"
@@ -838,6 +840,20 @@ void SceneViewer::onPress(const TMouseEvent &event) {
     return;
   }
   tool->setViewer(this);
+  // A drawing tool on a pose or hold of a shape tween asks to convert the frame
+  // first. The press is dropped: the question is asked after this event.
+  if (m_mouseButton == Qt::LeftButton &&
+      (tool->getToolType() & TTool::LevelWriteTool) &&
+      TTool::isShapeTweenCell()) {
+    m_tabletEvent   = false;
+    m_tabletState   = None;
+    m_mouseState    = None;
+    m_mouseButton   = Qt::NoButton;
+    m_buttonClicked = false;
+    m_dragging      = false;
+    QTimer::singleShot(0, TApp::instance(), &ShapeTweenCmd::askToConvert);
+    return;
+  }
   if (m_mouseButton == Qt::LeftButton && tool->preLeftButtonDown()) {
     tool = TApp::instance()->getCurrentTool()->getTool();
     if (!tool || !tool->isEnabled()) {
@@ -869,12 +885,14 @@ void SceneViewer::onPress(const TMouseEvent &event) {
   // separate tablet and mouse events
   if (m_tabletEvent && m_tabletState == Touched) {
     TApp::instance()->getCurrentTool()->setToolBusy(true);
+    ShapeTweens::setEditing(true);
     tool->setCanUndo(false);
     m_tabletState = StartStroke;
     tool->leftButtonDown(pos, event);
   } else if (m_mouseButton == Qt::LeftButton) {
     m_mouseState = StartStroke;
     TApp::instance()->getCurrentTool()->setToolBusy(true);
+    ShapeTweens::setEditing(true);
     tool->setCanUndo(false);
     tool->leftButtonDown(pos, event);
   }
@@ -917,6 +935,9 @@ void SceneViewer::onRelease(const TMouseEvent &event) {
   m_buttonClicked = false;
 
   m_dragging  = false;
+
+  // Shape tween frames kept as they were during the drag show its edits now
+  if (ShapeTweens::setEditing(false)) GLInvalidateAll();
 
   TTool *tool = TApp::instance()->getCurrentTool()->getTool();
   if (!tool || !tool->isEnabled()) {
@@ -1005,6 +1026,7 @@ void SceneViewer::resetTabletStatus() {
   m_tabletMove    = false;
   m_pressure      = 0;
   m_buttonClicked = false;
+  if (ShapeTweens::setEditing(false)) GLInvalidateAll();
   if (TApp::instance()->getCurrentTool()->isToolBusy())
     TApp::instance()->getCurrentTool()->setToolBusy(false);
 }

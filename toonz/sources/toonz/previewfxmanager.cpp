@@ -31,6 +31,7 @@
 #include "trasterfx.h"
 #include "toonz/scenefx.h"  //Fxs tree build-up
 #include "toonz/tcolumnfx.h"
+#include "toonz/tshapetween.h"
 
 // Cache management
 #include "tpassivecachemanager.h"
@@ -972,10 +973,15 @@ void PreviewFxInstance::startRender(bool rebuild) {
   // should be inserted first.
   RenderDataVector *renderDatas = new RenderDataVector;
   int i;
-  for (i = m_initFrame; i <= m_end; i += m_step)
-    addRenderData(*renderDatas, scene, i, rebuild);
-  for (i = m_start; i < m_initFrame; i += m_step)
-    addRenderData(*renderDatas, scene, i, rebuild);
+  {
+    // Building preview aliases is synchronous here, before render dispatch;
+    // hold key signatures across the frames without permitting UI edits.
+    ShapeTweens::KeyScope shapeTweenKeys;
+    for (i = m_initFrame; i <= m_end; i += m_step)
+      addRenderData(*renderDatas, scene, i, rebuild);
+    for (i = m_start; i < m_initFrame; i += m_step)
+      addRenderData(*renderDatas, scene, i, rebuild);
+  }
 
   // Restore the original max tile size
   m_renderSettings.m_maxTileSize = oldMaxTileSize;

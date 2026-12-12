@@ -48,6 +48,7 @@
 #include <QMatrix>
 
 #include "toonz/stage.h"
+#include "toonz/tshapetween.h"
 
 // #define  NUOVO_ONION
 
@@ -446,8 +447,12 @@ void StageBuilder::addCell(PlayerSet &players, ToonzScene *scene, TXsheet *xsh,
                              Stage::inch / cameraDpi.y)
                     : getDpiAffine(sl, cell.m_frameId))
              : TAffine();
-    } else  
-    player.m_dpiAff = sl ? getDpiAffine(sl, cell.m_frameId) : TAffine();
+    } else
+      player.m_dpiAff = sl ? getDpiAffine(sl, cell.m_frameId) : TAffine();
+
+    // A shape tween draws a generated vector image instead of the drawing
+    if (sl) player.m_tweenImage = ShapeTweens::getTweenedImage(xsh, row, col);
+    if (player.m_tweenImage) player.m_dpiAff = getDpiAffine(sl, cell.m_frameId);
 
     player.m_onionSkinDistance = m_onionSkinDistance;
     player.m_onionSkinOpacity  = m_onionSkinOpacity;
@@ -581,10 +586,8 @@ static bool alreadyAdded(TXsheet *xsh, int row, int index,
                          const std::vector<int> &rows, int col) {
   int i;
   for (i = 0; i < index; i++)
-    if (xsh->getCell(rows[i], col) == xsh->getCell(rows[index], col))
-      return true;
-  if (xsh->getCell(rows[index], col) == xsh->getCell(row, col)) return true;
-  return false;
+    if (ShapeTweens::showSameImage(xsh, rows[i], rows[index], col)) return true;
+  return ShapeTweens::showSameImage(xsh, rows[index], row, col);
 }
 
 //-----------------------------------------------------------------------------
@@ -628,7 +631,7 @@ void StageBuilder::addCellWithOnionSkin(PlayerSet &players, ToonzScene *scene,
       // First Ghost
       int r;
       r = row + m_onionSkinMask.getShiftTraceGhostFrameOffset(0);
-      if (r >= 0 && xsh->getCell(r, col) != cell &&
+      if (r >= 0 && !ShapeTweens::showSameImage(xsh, r, row, col) &&
           (cell.getSimpleLevel() == 0 ||
            xsh->getCell(r, col).getSimpleLevel() == cell.getSimpleLevel())) {
         m_shiftTraceGhostId = FIRST_GHOST;
@@ -636,7 +639,7 @@ void StageBuilder::addCellWithOnionSkin(PlayerSet &players, ToonzScene *scene,
       }
 
       r = row + m_onionSkinMask.getShiftTraceGhostFrameOffset(1);
-      if (r >= 0 && xsh->getCell(r, col) != cell &&
+      if (r >= 0 && !ShapeTweens::showSameImage(xsh, r, row, col) &&
           (cell.getSimpleLevel() == 0 ||
            xsh->getCell(r, col).getSimpleLevel() == cell.getSimpleLevel())) {
         m_shiftTraceGhostId = SECOND_GHOST;
@@ -954,6 +957,9 @@ void StageBuilder::visit(PlayerSet &players, Visitor &visitor, bool isPlaying) {
 //=============================================================================
 
 void Stage::visit(Visitor &visitor, const VisitArgs &args) {
+  // Onion skins can show several frames of one tween: work out the keys'
+  // signatures once for the visit.
+  ShapeTweens::KeyScope shapeTweenKeys;
   ToonzScene *scene        = args.m_scene;
   TXsheet *xsh             = args.m_xsh;
   int row                  = args.m_row;

@@ -1058,6 +1058,18 @@ QMenuBar *StackedMenuBar::createXsheetMenuBar() {
     addMenuItem(eachMenu, MI_Each3);
     addMenuItem(eachMenu, MI_Each4);
   }
+  QMenu *shapeTweenMenu = cellsMenu->addMenu(tr("Shape Tween"));
+  {
+    addMenuItem(shapeTweenMenu, MI_CreateShapeTween);
+    addMenuItem(shapeTweenMenu, MI_RemoveShapeTween);
+    shapeTweenMenu->addSeparator();
+    addMenuItem(shapeTweenMenu, MI_SetInbetweenFrame);
+    addMenuItem(shapeTweenMenu, MI_SetHoldFrame);
+    shapeTweenMenu->addSeparator();
+    addMenuItem(shapeTweenMenu, MI_ShapeTweenSettings);
+    addMenuItem(shapeTweenMenu, MI_ConvertInbetweenToDrawing);
+    addMenuItem(shapeTweenMenu, MI_PasteAsDrawings);
+  }
 
   //----Edit Menu
   QMenu *editMenu = addMenu(tr("Edit"), xsheetMenuBar);
@@ -1435,6 +1447,8 @@ QMenuBar *StackedMenuBar::createFullMenuBar() {
   addMenuItem(xsheetMenu, MI_InsertFx);
   addMenuItem(xsheetMenu, MI_NewOutputFx);
   xsheetMenu->addSeparator();
+  addMenuItem(xsheetMenu, MI_CreateShapeTween);
+  xsheetMenu->addSeparator();
   addMenuItem(xsheetMenu, MI_InsertSceneFrame);
   addMenuItem(xsheetMenu, MI_RemoveSceneFrame);
   addMenuItem(xsheetMenu, MI_InsertGlobalKeyframe);
@@ -1479,6 +1493,19 @@ QMenuBar *StackedMenuBar::createFullMenuBar() {
   addMenuItem(cellsMenu, MI_Rolldown);
   addMenuItem(cellsMenu, MI_TimeStretch);
   addMenuItem(cellsMenu, MI_AutoInputCellNumber);
+  cellsMenu->addSeparator();
+  QMenu *tweenMenu = cellsMenu->addMenu(tr("Shape Tween"));
+  {
+    addMenuItem(tweenMenu, MI_CreateShapeTween);
+    addMenuItem(tweenMenu, MI_RemoveShapeTween);
+    tweenMenu->addSeparator();
+    addMenuItem(tweenMenu, MI_SetInbetweenFrame);
+    addMenuItem(tweenMenu, MI_SetHoldFrame);
+    tweenMenu->addSeparator();
+    addMenuItem(tweenMenu, MI_ShapeTweenSettings);
+    addMenuItem(tweenMenu, MI_ConvertInbetweenToDrawing);
+    addMenuItem(tweenMenu, MI_PasteAsDrawings);
+  }
   cellsMenu->addSeparator();
   QMenu *drawingSubMenu = cellsMenu->addMenu(tr("Drawing Substitution"));
   {
