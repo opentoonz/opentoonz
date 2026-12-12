@@ -114,6 +114,46 @@ jobs:
             -executable=OpenToonz.app/Contents/MacOS/tconverter \
             -executable=OpenToonz.app/Contents/MacOS/tfarmcontroller \
             -executable=OpenToonz.app/Contents/MacOS/tfarmserver
+      - name: Bundle @rpath Libraries
+        # macdeployqt skips @rpath references, so the VTK libraries that
+        # Homebrew's opencv pulls in are left out and the app fails at launch.
+        run: |
+          cd toonz/build/toonz/OpenToonz.app/Contents
+          PASS=1
+          while true; do
+            COPIED=0
+            for f in Frameworks/*.dylib MacOS/*; do
+              otool -L "$f" 2>/dev/null | awk 'NR>1{print $1}'
+            done | grep -E '^(@rpath/|/usr/local/)' | sort -u > /tmp/refs.txt
+            while read -r REF; do
+              LIBNAME=$(basename "$REF")
+              [[ -e "Frameworks/$LIBNAME" ]] && continue
+              if [[ "$REF" == @rpath/* ]]; then
+                SRC=$(ls /usr/local/lib/"$LIBNAME" /usr/local/opt/*/lib/"$LIBNAME" 2>/dev/null | head -1)
+              else
+                SRC="$REF"
+              fi
+              if [[ -n "$SRC" && -e "$SRC" ]]; then
+                cp -L "$SRC" "Frameworks/$LIBNAME"
+                chmod u+w "Frameworks/$LIBNAME"
+                install_name_tool -id "@executable_path/../Frameworks/$LIBNAME" "Frameworks/$LIBNAME"
+                echo "pass $PASS: copied $LIBNAME from $SRC"
+                COPIED=$((COPIED + 1))
+              else
+                echo "pass $PASS: NOT FOUND $REF"
+              fi
+            done < /tmp/refs.txt
+            [[ $COPIED -eq 0 ]] && break
+            PASS=$((PASS + 1))
+          done
+          for f in Frameworks/*.dylib MacOS/*; do
+            otool -L "$f" 2>/dev/null | awk 'NR>1{print $1}'
+          done | grep '^@rpath/' | sort -u | while read -r REF; do
+            [[ -e "Frameworks/$(basename "$REF")" ]] || echo "$REF"
+          done > /tmp/missing.txt
+          echo "@rpath libraries still missing: $(wc -l < /tmp/missing.txt)"
+          cat /tmp/missing.txt
+          [[ ! -s /tmp/missing.txt ]]
       - name: Modify Library Paths
         run: |
           cd toonz/build/toonz/OpenToonz.app/Contents/Frameworks
