@@ -381,6 +381,62 @@ void keysShowTheirPairStroke() {
   sl->release();
 }
 
+//! Increase and Decrease Step on chained tweens, the key between them ending
+//! one and starting the other.
+void stepsKeepChainedTweensValid() {
+  std::vector<TVectorImageP> drawings = movingSquares(3);
+  TXshSimpleLevel *sl                 = makeLevel(drawings);
+  sl->addRef();
+  TXsheet *xsh = new TXsheet;
+  xsh->addRef();
+  TXshLevelColumn *column = nullptr;
+  // 1 on rows 0-2, 2 on rows 3-5, 3 on row 6: tweens 1 > 2 and 2 > 3.
+  auto reset = [&]() {
+    xsh->clearCells(0, 0, 20);
+    for (int r = 0; r < 3; ++r) xsh->setCell(r, 0, TXshCell(sl, TFrameId(1)));
+    for (int r = 3; r < 6; ++r) xsh->setCell(r, 0, TXshCell(sl, TFrameId(2)));
+    xsh->setCell(6, 0, TXshCell(sl, TFrameId(3)));
+    column = xsh->getColumn(0)->getLevelColumn();
+    column->setShapeTweens({TShapeTween(0, 3), TShapeTween(3, 6)});
+  };
+  auto tweens = [&](int end1, int end2) {
+    const std::vector<TShapeTween> &t = column->getShapeTweens();
+    return t.size() == 2 && t[0].m_startRow == 0 && t[0].m_endRow == end1 &&
+           t[1].m_startRow == end1 && t[1].m_endRow == end2 &&
+           ShapeTweens::isValid(column, t[0]) &&
+           ShapeTweens::isValid(column, t[1]);
+  };
+
+  // On the shared key: the tween ending there keeps it, the next lengthens.
+  reset();
+  int r1 = 3;
+  xsh->increaseStepCells(3, 0, r1, 0);
+  CHECK(tweens(3, 7));
+  // On a tween: it lengthens, and the next moves down.
+  reset();
+  r1 = 2;
+  xsh->increaseStepCells(0, 0, r1, 0);
+  CHECK(tweens(4, 7));
+  // Over the whole column.
+  reset();
+  r1 = 6;
+  xsh->increaseStepCells(0, 0, r1, 0);
+  CHECK(tweens(4, 8));
+
+  // Decrease Step removes a held row, never a key: the tween shortens.
+  reset();
+  r1 = 5;
+  xsh->decreaseStepCells(3, 0, r1, 0);
+  CHECK(tweens(3, 5));
+  reset();
+  r1 = 6;
+  xsh->decreaseStepCells(0, 0, r1, 0);
+  CHECK(tweens(2, 4));
+
+  xsh->release();
+  sl->release();
+}
+
 void tweensFollowInsertedAndRemovedCells() {
   std::vector<TVectorImageP> drawings = movingSquares(2);
   TXshSimpleLevel *sl                 = makeLevel(drawings);
@@ -822,6 +878,7 @@ int main(int argc, char *argv[]) {
   retainedHostMeetsStationaryStem();
   keysShowTheirPairStroke();
   tweensFollowInsertedAndRemovedCells();
+  stepsKeepChainedTweensValid();
   undoRestoresTheTweenDisplacedByPaste();
   undoRestoresTheTweenRolledUp();
   splittingATweenKeepsItsSettings();

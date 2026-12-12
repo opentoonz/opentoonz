@@ -772,8 +772,10 @@ void TXsheet::increaseStepCells(int r0, int c0, int &r1, int c1) {
     while (r <= rEnd) {
       TXshCell cell = getCell(CellPosition(r, c));
       if (!cell.isEmpty()) {
-        insertCells(r, c);
-        setCell(r, c, cell);
+        // The copy goes after the cell: a shape tween ending on it keeps its
+        // key, and one starting on it is lengthened
+        insertCells(r + 1, c);
+        setCell(r + 1, c, cell);
         rEnd++;
         r++;
         while (cell == getCell(CellPosition(r, c)) && r <= rEnd) r++;
