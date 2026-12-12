@@ -11,6 +11,11 @@
 #else
 #include <execinfo.h>
 #include <signal.h>
+#include <sys/wait.h>
+#ifdef __linux__
+#include <dlfcn.h>
+#include <link.h>
+#endif
 #include <unistd.h>
 #include <err.h>
 #include <regex>
@@ -355,8 +360,11 @@ static bool sh(std::string &out, const char *cmd) {
   FILE *p = popen(cmd, "r");
   if (p == NULL) return false;
   while (fgets(buffer, 128, p)) out.append(buffer);
-  pclose(p);
-  return true;
+  // Only report success when the command actually ran and exited cleanly.
+  // Otherwise shell errors such as "addr2line: command not found" (e.g. in
+  // the Flatpak runtime, which has no binutils) would be taken as a result.
+  int status = pclose(p);
+  return status != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 //-----------------------------------------------------------------------------
@@ -366,7 +374,7 @@ static bool addr2line(std::string &out, const char *exepath, const char *addr) {
 #ifdef MACOSX
   sprintf(cmd, "atos -o \"%.400s\" %s 2>&1", exepath, addr);
 #else
-  sprintf(cmd, "addr2line -f -p -e \"%.400s\" %s 2>&1", exepath, addr);
+  sprintf(cmd, "addr2line -C -f -p -e \"%.400s\" %s 2>&1", exepath, addr);
 #endif
   return sh(out, cmd);
 }
@@ -415,12 +423,43 @@ static void printBacktrace(std::string &out) {
       std::smatch ms;
 
       bool found = false;
+#ifndef __GLIBC__
       if (std::regex_search(sym, ms, re)) {
         std::string addr = ms[1];
         if (addr2line(line, exepath, addr.c_str())) {
-          found = (line.rfind("??", 0) != 0);
+          found = !line.empty() && (line.rfind("??", 0) != 0);
         }
       }
+#else
+      // Resolve the frame against the module that actually contains it
+      // (the executable or a shared library such as libtoonzlib.so), using
+      // the address relative to that module's load bias. Passing the absolute
+      // runtime address to addr2line on the main executable cannot work for
+      // PIE builds or for frames inside shared libraries.
+      std::string modInfo;
+      Dl_info dlInfo;
+      struct link_map *lm = nullptr;
+      if (dladdr1(buffer[i], &dlInfo, (void **)&lm, RTLD_DL_LINKMAP) && lm) {
+        // The main program has an empty l_name; use the resolved exe path.
+        const char *module =
+            (lm->l_name && lm->l_name[0]) ? lm->l_name : exepath;
+        uintptr_t offset = (uintptr_t)buffer[i] - (uintptr_t)lm->l_addr;
+        char offStr[32];
+        sprintf(offStr, "0x%" PRIxPTR, offset);
+        modInfo = std::string(module) + " " + offStr;
+        if (addr2line(line, module, offStr)) {
+          found = !line.empty() && (line.rfind("??", 0) != 0);
+        }
+      } else if (std::regex_search(sym, ms, re)) {
+        std::string addr = ms[1];
+        if (addr2line(line, exepath, addr.c_str())) {
+          found = !line.empty() && (line.rfind("??", 0) != 0);
+        }
+      }
+      // Keep the module and offset when symbolization fails, so the trace can
+      // still be resolved offline against the same build.
+      if (!found && !modInfo.empty()) sym += "  [" + modInfo + "]";
+#endif
 
       out.append(found ? line : (sym + "\n"));
     }
