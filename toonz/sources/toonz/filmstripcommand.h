@@ -64,9 +64,10 @@ enum InbetweenInterpolation { II_Linear, II_EaseIn, II_EaseOut, II_EaseInOut };
 
 void inbetweenWithoutUndo(TXshSimpleLevel *sl, const TFrameId &fid0,
                           const TFrameId &fid1,
-                          InbetweenInterpolation interpolation);
+                          InbetweenInterpolation interpolation,
+                          bool retainConnections);
 void inbetween(TXshSimpleLevel *sl, const TFrameId &fid0, const TFrameId &fid1,
-               InbetweenInterpolation interpolation);
+               InbetweenInterpolation interpolation, bool retainConnections);
 
 // Renumber a single drawing
 void renumberDrawing(TXshSimpleLevel *sl, const TFrameId &oldFid,
