@@ -25,29 +25,10 @@ on:
 jobs:
   macOS:
     timeout-minutes: 180 # Stop job if it exceeds expected build time
-    # GHA are sunsetting support for macOS 13 (Intel & Apple Silicon/arm) & will be fully unsupported on (December 4th 2025),
-    # See: https://github.blog/changelog/2025-09-19-github-actions-macos-13-runner-image-is-closing-down/ & https://github.com/actions/runner-images/issues/13046
-    # (Septemer 19th 2025) - Replacing `macos-13` runner image with the new `macos-15-intel` runner image to maintain macOS (Intel x64) support.
-    # See: https://github.com/actions/runner-images/issues/13045
-    # GHA (x86_64) SUNSETTING SUPPORT DEADLINE WARNING!!! `macos-15-intel` runner image will be the last available x86_64 image from Actions, and after (August 2027) the x86_64 architecture will not be supported on GitHub Actions.
-    # Xref.: https://github.com/actions/runner-images/issues/13045
-    # TODO: Change macOS GHA Runner Image to (Apple Silicon) based image on/prior to sunsetting of `macos-15-intel` (x86_64) runner image (August 2027)
-    runs-on: macos-15-intel
+    # Homebrew no longer provides current bottles for macos-15-intel.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
-
-      - name: Clean Python symlinks
-        run: |
-          # Remove potentially conflicting Python symlinks
-          find /usr/local/bin -type l \( -name "python*" -o -name "pip*" -o -name "2to3*" -o -name "idle*" -o -name "pydoc*" \) \
-            -exec sh -c 'file -b {} | grep -q "symbolic link to .*Python.framework" && echo "Removing {}" && rm {}' \;
-          # Ensure Homebrew Python is properly linked
-          for py_version in python@3.11 python@3.12 python@3.13 python@3.14; do
-            if brew list --versions $py_version >/dev/null; then
-              brew unlink $py_version || true
-            fi
-          done
-          brew link --overwrite --force python@3.14 || true
 
       - name: Install libraries
         env:
@@ -63,42 +44,43 @@ jobs:
             done
           }
 
-          checkPkgAndInstall pkg-config glew lz4 libjpeg libpng lzo boost libusb libmypaint ccache jpeg-turbo ninja opencv@4 openjph openexr
+          checkPkgAndInstall automake pkg-config glew lz4 libjpeg libpng lzo boost libusb libmypaint ccache jpeg-turbo ninja opencv@4 openjph openexr
 
           brew list --formula | grep '^qt' | grep -v '@5' | xargs -n1 brew unlink || true
 
           brew install qt@5
           brew unlink qt@5 || true
           brew link qt@5 || true
+          echo "QT_PREFIX=$(brew --prefix qt@5)" >> "$GITHUB_ENV"
 
       - name: Set up cache
         run: |
-          export PATH="/usr/local/opt/ccache/libexec:$PATH"
-          mkdir -p /Users/runner/.ccache
+          mkdir -p ~/.ccache
       - uses: actions/cache@v5
         with:
-          path: /Users/runner/.ccache
-          key: ${{ runner.os }}-${{ github.sha }}
-          restore-keys: ${{ runner.os }}-
+          path: ~/.ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build libtiff
         run: |
           cd thirdparty/tiff-4.0.3
+          # The bundled config.sub predates Apple Silicon.
+          cp "$(automake --print-libdir)"/config.{guess,sub} config/
           CFLAGS='-fPIC' CXXFLAGS='-fPIC' ./configure --disable-lzma
           make -j $(sysctl -n hw.ncpu)
-          make install  # Ensures CMake finds the installed lib (avoid linking issues)
       - name: Build
         run: |
-          export PKG_CONFIG_PATH="/usr/local/opt/jpeg-turbo/lib/pkgconfig:$PKG_CONFIG_PATH"
+          export PKG_CONFIG_PATH="$(brew --prefix jpeg-turbo)/lib/pkgconfig:$PKG_CONFIG_PATH"
           cd toonz
-          rm -rf build  
+          rm -rf build
           mkdir -p build
           cd build
           cmake ../sources -G Ninja \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DQT_PATH=$(brew --prefix qt@5)/lib \
-            -DQt5_DIR=$(brew --prefix qt@5)/lib/cmake/Qt5 \
-            -DCMAKE_PREFIX_PATH=$(brew --prefix qt@5)/lib/cmake/Qt5 \
+            -DQT_PATH=$QT_PREFIX/lib \
+            -DQt5_DIR=$QT_PREFIX/lib/cmake/Qt5 \
+            -DCMAKE_PREFIX_PATH="$QT_PREFIX/lib/cmake/Qt5;$(brew --prefix)" \
             -DOpenCV_DIR=$(brew --prefix opencv@4)/lib/cmake/opencv4 \
             -DWITH_TRANSLATION=OFF
           ninja -j $(sysctl -n hw.ncpu)
@@ -106,7 +88,7 @@ jobs:
         run: |
           cd toonz/build/toonz
           cp -pr ../../../stuff OpenToonz.app/portablestuff
-          /usr/local/opt/qt@5/bin/macdeployqt OpenToonz.app -verbose=0 -always-overwrite \
+          "$QT_PREFIX/bin/macdeployqt" OpenToonz.app -verbose=0 -always-overwrite \
             -executable=OpenToonz.app/Contents/MacOS/lzocompress \
             -executable=OpenToonz.app/Contents/MacOS/lzodecompress \
             -executable=OpenToonz.app/Contents/MacOS/tcleanup \
@@ -130,7 +112,7 @@ jobs:
           cd toonz/build/toonz
           echo "Creating DMG..."
           ATTEMPT=1
-          until /usr/local/opt/qt@5/bin/macdeployqt OpenToonz.app -dmg -verbose=0 && [ -f OpenToonz.dmg ]; do
+          until "$QT_PREFIX/bin/macdeployqt" OpenToonz.app -dmg -verbose=0 && [ -f OpenToonz.dmg ]; do
             echo "Attempt $ATTEMPT failed to build DMG."
             if [ $ATTEMPT -eq 10 ]; then
               echo ">>> DMG file creation failed after 10 attempts. Aborting!"
