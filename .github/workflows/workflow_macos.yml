@@ -96,46 +96,56 @@ jobs:
             -executable=OpenToonz.app/Contents/MacOS/tconverter \
             -executable=OpenToonz.app/Contents/MacOS/tfarmcontroller \
             -executable=OpenToonz.app/Contents/MacOS/tfarmserver
-      - name: Bundle @rpath Libraries
-        # macdeployqt skips @rpath references, so the VTK libraries that
-        # Homebrew's opencv pulls in are left out and the app fails at launch.
+      - name: Bundle Homebrew libraries
         run: |
+          set -o pipefail
+          PREFIX=$(brew --prefix)
           cd toonz/build/toonz/OpenToonz.app/Contents
-          PASS=1
-          while true; do
-            COPIED=0
+          WORK=$(mktemp -d "$RUNNER_TEMP/bundle.XXXXXX")
+          trap 'rm -rf "$WORK"' EXIT
+
+          # Keep framework-relative paths intact when checking Qt references.
+          scan_refs() {
             for f in Frameworks/*.dylib MacOS/*; do
-              otool -L "$f" 2>/dev/null | awk 'NR>1{print $1}'
-            done | grep -E '^(@rpath/|/usr/local/)' | sort -u > /tmp/refs.txt
-            while read -r REF; do
-              LIBNAME=$(basename "$REF")
-              [[ -e "Frameworks/$LIBNAME" ]] && continue
-              if [[ "$REF" == @rpath/* ]]; then
-                SRC=$(ls /usr/local/lib/"$LIBNAME" /usr/local/opt/*/lib/"$LIBNAME" 2>/dev/null | head -1)
-              else
-                SRC="$REF"
+              otool -L "$f" | awk 'NR>1 {print $1}'
+            done | awk -v prefix="$PREFIX/" 'index($0,prefix)==1 || /^@rpath\//' | sort -u
+          }
+
+          while true; do
+            scan_refs > "$WORK/refs"
+            copied=0
+            while read -r ref; do
+              name=${ref##*/}
+              [[ -e "Frameworks/$name" || -e "Frameworks/${ref#@rpath/}" ]] && continue
+              src=$ref
+              if [[ $ref == @rpath/* ]]; then
+                for candidate in "$PREFIX/lib/$name" "$PREFIX"/opt/*/lib/"$name"; do
+                  if [[ -f "$candidate" ]]; then
+                    src=$candidate
+                    break
+                  fi
+                done
               fi
-              if [[ -n "$SRC" && -e "$SRC" ]]; then
-                cp -L "$SRC" "Frameworks/$LIBNAME"
-                chmod u+w "Frameworks/$LIBNAME"
-                install_name_tool -id "@executable_path/../Frameworks/$LIBNAME" "Frameworks/$LIBNAME"
-                echo "pass $PASS: copied $LIBNAME from $SRC"
-                COPIED=$((COPIED + 1))
-              else
-                echo "pass $PASS: NOT FOUND $REF"
-              fi
-            done < /tmp/refs.txt
-            [[ $COPIED -eq 0 ]] && break
-            PASS=$((PASS + 1))
+              [[ -f "$src" ]] || continue
+              echo "Bundling $src"
+              lipo "$src" -verify_arch "$(uname -m)"
+              cp -L "$src" "Frameworks/$name"
+              chmod u+w "Frameworks/$name"
+              install_name_tool -id "@executable_path/../Frameworks/$name" "Frameworks/$name"
+              copied=1
+            done < "$WORK/refs"
+            [[ $copied == 0 ]] && break
           done
-          for f in Frameworks/*.dylib MacOS/*; do
-            otool -L "$f" 2>/dev/null | awk 'NR>1{print $1}'
-          done | grep '^@rpath/' | sort -u | while read -r REF; do
-            [[ -e "Frameworks/$(basename "$REF")" ]] || echo "$REF"
-          done > /tmp/missing.txt
-          echo "@rpath libraries still missing: $(wc -l < /tmp/missing.txt)"
-          cat /tmp/missing.txt
-          [[ ! -s /tmp/missing.txt ]]
+
+          # The final pass includes dependencies of every newly copied library.
+          missing=0
+          while read -r ref; do
+            if [[ ! -e "Frameworks/${ref##*/}" && ! -e "Frameworks/${ref#@rpath/}" ]]; then
+              echo "::error::Missing library $ref"
+              missing=1
+            fi
+          done < "$WORK/refs"
+          exit "$missing"
       - name: Modify Library Paths
         run: |
           cd toonz/build/toonz/OpenToonz.app/Contents/Frameworks
