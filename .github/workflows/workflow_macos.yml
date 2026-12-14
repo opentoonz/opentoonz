@@ -31,32 +31,60 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Install libraries
+        id: libraries
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
-          checkPkgAndInstall() {
-            for pkg in "$@"; do
-              if brew ls --versions "$pkg" >/dev/null; then
-                echo "$pkg already installed"
-              else
-                brew install "$pkg"
+          set -o pipefail
+          log=$(mktemp "$RUNNER_TEMP/brew.XXXXXX")
+          trap 'rm -f "$log"' EXIT
+          install_package() {
+            local pkg=$1 attempt
+            if brew list --versions "$pkg" >/dev/null; then
+              echo "$pkg already installed"
+              return 0
+            fi
+            for attempt in 1 2 3; do
+              if brew install "$pkg" 2>&1 | tee "$log"; then
+                return 0
               fi
+              if [[ $attempt == 3 ]] || ! grep -Eqi 'download failed|failed to download|curl: [(]|connection reset' "$log"; then
+                return 1
+              fi
+              echo "::warning::Retrying download for $pkg after attempt $attempt"
+              sleep $((attempt * 10))
             done
           }
 
-          checkPkgAndInstall automake pkg-config glew lz4 libjpeg libpng lzo boost libusb libmypaint ccache jpeg-turbo ninja opencv@4 openjph openexr
+          for pkg in automake pkg-config glew lz4 libjpeg libpng lzo boost libusb libmypaint jpeg-turbo ninja opencv@4 openjph openexr qt@5; do
+            if [[ $pkg == qt@5 ]]; then
+              brew list --formula | grep '^qt' | grep -v '@5' | xargs -n1 brew unlink || true
+            fi
+            start=$SECONDS
+            if ! install_package "$pkg"; then
+              echo "::error::Failed to install $pkg after $((SECONDS - start))s"
+              exit 1
+            fi
+            echo "$pkg took $((SECONDS - start))s"
+          done
 
-          brew list --formula | grep '^qt' | grep -v '@5' | xargs -n1 brew unlink || true
+          # An unavailable compiler cache must not prevent a normal build.
+          if command -v ccache >/dev/null || install_package ccache; then
+            echo "launcher=ccache" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Building without ccache"
+          fi
 
-          brew install qt@5
           brew unlink qt@5 || true
           brew link qt@5 || true
           echo "QT_PREFIX=$(brew --prefix qt@5)" >> "$GITHUB_ENV"
 
       - name: Set up cache
+        if: steps.libraries.outputs.launcher
         run: |
           mkdir -p ~/.ccache
       - uses: actions/cache@v5
+        if: steps.libraries.outputs.launcher
         with:
           path: ~/.ccache
           key: ${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
@@ -77,7 +105,7 @@ jobs:
           mkdir -p build
           cd build
           cmake ../sources -G Ninja \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="${{ steps.libraries.outputs.launcher }}" \
             -DQT_PATH=$QT_PREFIX/lib \
             -DQt5_DIR=$QT_PREFIX/lib/cmake/Qt5 \
             -DCMAKE_PREFIX_PATH="$QT_PREFIX/lib/cmake/Qt5;$(brew --prefix)" \
