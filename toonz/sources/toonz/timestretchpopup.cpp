@@ -18,6 +18,7 @@
 #include "toonz/txsheethandle.h"
 #include "toonz/txshcell.h"
 #include "toonz/txshcolumn.h"
+#include "toonz/tshapetween.h"
 
 // TnzCore includes
 #include "tundo.h"
@@ -42,6 +43,7 @@ class TimeStretchUndo final : public TUndo {
   int m_c0, m_c1;
   int m_newRange;
   std::unique_ptr<TXshCell[]> m_cells;
+  ShapeTweens::ColumnSnapshot m_shapeTweens;
 
   // servono per modificare la selezione
   TimeStretchPopup::STRETCH_TYPE m_type;
@@ -64,11 +66,11 @@ public:
     assert(nr > 0 && nc > 0);
     m_cells.reset(new TXshCell[nr * nc]);
     assert(m_cells);
+    TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+    m_shapeTweens.capture(xsh, c0, c1);
     int k = 0;
     for (int c = c0; c <= c1; c++)
-      for (int r = r0; r <= r1; r++)
-        m_cells[k++] =
-            TApp::instance()->getCurrentXsheet()->getXsheet()->getCell(r, c);
+      for (int r = r0; r <= r1; r++) m_cells[k++] = xsh->getCell(r, c);
   }
 
   ~TimeStretchUndo() {}
@@ -106,6 +108,8 @@ public:
       }
     }
 
+    m_shapeTweens.restore(xsh);
+
     TCellSelection *selection = dynamic_cast<TCellSelection *>(
         app->getCurrentSelection()->getSelection());
     if (selection) {
@@ -137,7 +141,9 @@ public:
     app->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_shapeTweens.memorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Time Stretch"); }
   int getHistoryType() override { return HistoryType::Xsheet; }

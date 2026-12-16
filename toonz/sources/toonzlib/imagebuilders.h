@@ -4,6 +4,8 @@
 #define IMAGE_BUILDERS_H
 
 #include "tfilepath.h"
+#include "trasterimage.h"
+#include "tvectorimage.h"
 
 #include "toonz/imagemanager.h"
 #include "toonz/tcamera.h"
@@ -95,6 +97,11 @@ private:
 };
 
 //-----------------------------------------------------------------------------
+
+//! \b vi drawn at the camera's DPI, as Visualize Vector As Raster shows it;
+//! empty when the image is.
+TRasterImageP rasterizeVectorImage(const TVectorImageP &vi,
+                                   const TPointD &cameraDPI);
 
 class ImageRasterizer final : public ImageBuilder {
 public:

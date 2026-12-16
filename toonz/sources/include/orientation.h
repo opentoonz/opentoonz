@@ -172,7 +172,6 @@ enum class PredefinedPath {
   VOLUME_SLIDER_TRACK,  //! slider track
   VOLUME_SLIDER_HEAD,   //! slider head
   TIME_INDICATOR_HEAD,  //! current time indicator head
-  FRAME_MARKER_DIAMOND,
   NAVIGATION_TAG
 };
 enum class PredefinedPoint {

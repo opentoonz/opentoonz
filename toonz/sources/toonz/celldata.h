@@ -6,6 +6,7 @@
 #include "toonzqt/dvmimedata.h"
 
 #include "toonz/txshcell.h"
+#include "toonz/tshapetween.h"
 #include "tsound.h"
 
 //=============================================================================
@@ -18,8 +19,19 @@ class TXshColumn;
 //-----------------------------------------------------------------------------
 
 class TCellData final : public DvMimeData {
+public:
+  //! A shape tween reaching into the copied cells, its rows counted from the
+  //! first copied one, with the cells of its keys.
+  struct CopiedTween {
+    TShapeTween tween;
+    TXshCell a, b;
+    bool valid;  //!< Whether it generated frames when copied
+  };
+
+private:
   std::vector<TXshCell> m_cells;
   int m_rowCount, m_colCount;
+  std::vector<std::vector<CopiedTween>> m_tweens;  // per column
 
 public:
   TCellData();
@@ -57,6 +69,13 @@ If skipEmptyCells == false do not skip setting empty cells in data*/
 
   // This is used when pasting duplicate frames
   void replaceCells(std::vector<TXshCell> newCells) { m_cells = newCells; }
+
+  const std::vector<CopiedTween> &getTweens(int col) const {
+    return m_tweens[col];
+  }
+  bool hasTweens() const;
+  //! Forgets the shape tweens: what remains pastes as plain cells.
+  void clearTweens();
 
 protected:
   bool canChange(TXshColumn *column, int index) const;

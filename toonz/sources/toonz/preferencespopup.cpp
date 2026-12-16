@@ -806,6 +806,7 @@ void PreferencesPopup::onOnionSkinVisibilityChanged() {
   m_controlIdMap.key(backOnionColor)->setEnabled(onionActive);
   m_controlIdMap.key(frontOnionColor)->setEnabled(onionActive);
   m_controlIdMap.key(onionInksOnly)->setEnabled(onionActive);
+  m_controlIdMap.key(pairStrokeMarker)->setEnabled(onionActive);
 
   OnionSkinMask osm =
       TApp::instance()->getCurrentOnionSkin()->getOnionSkinMask();
@@ -1330,6 +1331,7 @@ QString PreferencesPopup::getUIString(PreferencesItemId id) {
       {show0ThickLines, tr("Show Lines with Thickness 0")},
       {regionAntialias, tr("Antialiased Region Boundaries")},
       {rasterizeAntialias, tr("Rasterize Vector with Anti Aliasing")},
+      {inbetweenRetainConnections, tr("Retain stroke connections")},
 
       // Loading
       {importPolicy, tr("Default File Import Behavior:")},
@@ -1489,6 +1491,7 @@ QString PreferencesPopup::getUIString(PreferencesItemId id) {
       {useOnionColorsForShiftAndTraceGhosts,
        tr("Use Onion Skin Colors for Reference Drawings of Shift and Trace")},
       {animatedGuidedDrawing, tr("Vector Guided Style:")},
+      {pairStrokeMarker, tr("Show matching strokes")},
 
       // Colors
       {viewerBGColor, tr("Viewer BG Color:")},
@@ -1708,7 +1711,7 @@ PreferencesPopup::PreferencesPopup()
              << tr("Load/Import") << tr("Saving") << tr("Decoder/Encoder")
              << tr("Drawing") << tr("Tools") << tr("Xsheet") << tr("Onion Skin")
              << tr("Animation") << tr("Auto Lip-Sync") << tr("Colors")
-             << tr("Vector Visualize") << tr("Version Control")
+             << tr("Vector") << tr("Version Control")
              << tr("Touch/Tablet Settings");
 #ifdef _WIN32
   categories << tr("Addons");
@@ -2011,12 +2014,24 @@ QWidget* PreferencesPopup::createVisualizationPage() {
   QGridLayout* lay = new QGridLayout();
   setupLayout(lay);
 
-  insertUI(show0ThickLines, lay);
-  insertUI(regionAntialias, lay);
-  insertUI(rasterizeAntialias, lay);
+  QGridLayout* displayLay = insertGroupBox(tr("Display"), lay);
+  {
+    insertUI(show0ThickLines, displayLay);
+    insertUI(regionAntialias, displayLay);
+    insertUI(rasterizeAntialias, displayLay);
+  }
+  QGridLayout* inbetweenLay = insertGroupBox(tr("Inbetween"), lay);
+  {
+    insertUI(inbetweenRetainConnections, inbetweenLay);
+    getUI<CheckBox*>(inbetweenRetainConnections)
+        ->setToolTip(
+            tr("The default for the Retain stroke connections option of new "
+               "shape tweens and the Inbetween command."));
+  }
 
   lay->setRowStretch(lay->rowCount(), 1);
   widget->setLayout(lay);
+
   return widget;
 }
 
@@ -2552,7 +2567,17 @@ QWidget* PreferencesPopup::createOnionSkinPage() {
   insertUI(onionInksOnly, lay);
   insertUI(onionSkinDuringPlayback, lay);
   insertUI(useOnionColorsForShiftAndTraceGhosts, lay);
-  insertUI(animatedGuidedDrawing, lay, getComboItemList(animatedGuidedDrawing));
+  QGridLayout* vectorLay = insertGroupBox(tr("Vector"), lay);
+  {
+    insertUI(animatedGuidedDrawing, vectorLay,
+             getComboItemList(animatedGuidedDrawing));
+    insertUI(pairStrokeMarker, vectorLay);
+    getUI<CheckBox*>(pairStrokeMarker)
+        ->setToolTip(
+            tr("Mark the strokes on the adjacent drawings that the next drawn "
+               "stroke will be matched with, and the direction they were drawn "
+               "in."));
+  }
 
   lay->setRowStretch(lay->rowCount(), 1);
   widget->setLayout(lay);
@@ -2567,6 +2592,8 @@ QWidget* PreferencesPopup::createOnionSkinPage() {
                            &PreferencesPopup::onOnionColorChanged);
   m_onEditedFuncMap.insert(onionInksOnly,
                            &PreferencesPopup::notifySceneChanged);
+  m_onEditedFuncMap.insert(pairStrokeMarker,
+                           &PreferencesPopup::notifySceneChanged);
 
   bool onionActive = m_pref->getBoolValue(onionSkinEnabled);
   if (!onionActive) {
@@ -2574,6 +2601,7 @@ QWidget* PreferencesPopup::createOnionSkinPage() {
     m_controlIdMap.key(backOnionColor)->setDisabled(true);
     m_controlIdMap.key(frontOnionColor)->setDisabled(true);
     m_controlIdMap.key(onionInksOnly)->setDisabled(true);
+    m_controlIdMap.key(pairStrokeMarker)->setDisabled(true);
   }
 
   return widget;

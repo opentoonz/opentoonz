@@ -211,16 +211,19 @@ class PasteCellsUndo final : public TUndo {
   std::vector<bool> m_areOldColumnsEmpty;
   bool m_containsSoundColumn;
   std::map<int, std::string> m_oldEmptyColumnNames;
+  ShapeTweens::ColumnSnapshot m_tweensBefore;
 
 public:
   PasteCellsUndo(int r0, int c0, int r1, int c1, int oldR0, int oldC0,
                  int oldR1, int oldC1, const std::vector<bool> &areColumnsEmpty,
                  bool containsSoundColumn,
                  const std::map<int, std::string> &oldEmptyColumnNames =
-                     std::map<int, std::string>())
+                     std::map<int, std::string>(),
+                 ShapeTweens::ColumnSnapshot tweensBefore = {})
       : m_areOldColumnsEmpty(areColumnsEmpty)
       , m_containsSoundColumn(containsSoundColumn)
-      , m_oldEmptyColumnNames(oldEmptyColumnNames) {
+      , m_oldEmptyColumnNames(oldEmptyColumnNames)
+      , m_tweensBefore(std::move(tweensBefore)) {
     m_data       = new TCellData();
     TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
     m_data->setCells(xsh, r0, c0, r1, c1);
@@ -251,6 +254,7 @@ public:
 
     // Cut cells that are in newSelection
     cutCellsWithoutUndo(r0, c0, r1, c1);
+    m_tweensBefore.restore(xsh);
     // If the columns were empty, reset them (this is necessary for special
     // columns, sound columns or palette)
     assert(c1 - c0 + 1 == (int)m_areOldColumnsEmpty.size());
@@ -270,7 +274,9 @@ public:
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_tweensBefore.memorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Paste Cells"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -290,17 +296,16 @@ class DeleteCellsUndo final : public TUndo {
 
   bool m_doShift;  // whether clear cell or remove and shift cells up
   bool m_containsSoundColumn;
+  ShapeTweens::ColumnSnapshot m_tweensBefore;
 
 public:
-  DeleteCellsUndo(TCellSelection *selection, TCellData *data, bool doShift)
+  DeleteCellsUndo(int r0, int c0, int r1, int c1, TCellData *data, bool doShift)
       : m_data(data), m_doShift(doShift), m_containsSoundColumn(false) {
-    int r0, c0, r1, c1;
-    selection->getSelectedCells(r0, c0, r1, c1);
-    if (c0 < 0) c0 = 0;  // Ignore camera column
     m_selection = new TCellSelection();
     m_selection->selectCells(r0, c0, r1, c1);
 
     TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+    m_tweensBefore.capture(xsh, c0, c1);
     for (int c = c0; c <= c1; c++) {
       TXshColumn *column = xsh->getColumn(c);
       if (column && column->getSoundColumn()) {
@@ -320,6 +325,7 @@ public:
 
     // insert cells if the delete operation had shifted cells up
     pasteCellsWithoutUndo(m_data, r0, c0, r1, c1, m_doShift, false);
+    m_tweensBefore.restore(xsh);
     TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
     if (m_containsSoundColumn)
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
@@ -334,7 +340,9 @@ public:
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_tweensBefore.memorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Delete Cells"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -353,6 +361,7 @@ class CutCellsUndo final : public TUndo {
   TCellData *m_data;
 
   bool m_containsSoundColumn;
+  ShapeTweens::ColumnSnapshot m_tweensBefore;
 
 public:
   CutCellsUndo(TCellSelection *selection)
@@ -368,6 +377,7 @@ public:
     m_data       = new TCellData();
     TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
     m_data->setCells(xsh, r0, c0, r1, c1);
+    m_tweensBefore.capture(xsh, c0, c1);
 
     for (int c = c0; c <= c1; c++) {
       TXshColumn *column = xsh->getColumn(c);
@@ -388,6 +398,7 @@ public:
     m_selection->getSelectedCells(r0, c0, r1, c1);
 
     pasteCellsWithoutUndo(m_data, r0, c0, r1, c1, true);
+    m_tweensBefore.restore(TApp::instance()->getCurrentXsheet()->getXsheet());
     TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
     if (m_containsSoundColumn)
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
@@ -407,7 +418,9 @@ public:
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_tweensBefore.memorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Cut Cells"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -981,14 +994,17 @@ class OverwritePasteCellsUndo final : public TUndo {
 
   QMimeData *m_beforeData;
   bool m_containsSoundColumn;
+  ShapeTweens::ColumnSnapshot m_tweensBefore;
 
 public:
   OverwritePasteCellsUndo(int r0, int c0, int r1, int c1, int oldR0, int oldC0,
                           int oldR1, int oldC1,
                           const std::vector<bool> &areColumnsEmpty,
-                          TCellData *beforeData, bool containsSoundColumn)
+                          TCellData *beforeData, bool containsSoundColumn,
+                          ShapeTweens::ColumnSnapshot tweensBefore)
       : m_areOldColumnsEmpty(areColumnsEmpty)
-      , m_containsSoundColumn(containsSoundColumn) {
+      , m_containsSoundColumn(containsSoundColumn)
+      , m_tweensBefore(std::move(tweensBefore)) {
     TCellData *data = new TCellData();
     TXsheet *xsh    = TApp::instance()->getCurrentXsheet()->getXsheet();
     data->setCells(xsh, r0, c0, r1, c1);
@@ -1035,6 +1051,7 @@ public:
      * and paste it --*/
     clipboard->setMimeData(cloneData(m_beforeData), QClipboard::Clipboard);
     pasteCellsWithoutUndo(r0, c0, r1, c1, true, false, false);
+    m_tweensBefore.restore(xsh);
 
     /*-- Restore clipboard --*/
     clipboard->setMimeData(mimeData, QClipboard::Clipboard);
@@ -1063,7 +1080,9 @@ public:
       TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_tweensBefore.memorySize();
+  }
 
   QString getHistoryString() override {
     return QObject::tr("Overwrite Paste Cells");
@@ -1102,11 +1121,14 @@ class OverwritePasteNumbersUndo final : public TUndo {
   TCellSelection *m_newSelection;
   QMimeData *m_data;
   QMimeData *m_beforeData;
+  ShapeTweens::ColumnSnapshot m_tweensBefore;
 
 public:
   OverwritePasteNumbersUndo(int r0, int c0, int r1, int c1, int oldR0,
                             int oldC0, int oldR1, int oldC1,
-                            TCellData *beforeData) {
+                            TCellData *beforeData,
+                            ShapeTweens::ColumnSnapshot tweensBefore)
+      : m_tweensBefore(std::move(tweensBefore)) {
     // keep the pasted data
     TCellData *data = new TCellData();
     TXsheet *xsh    = TApp::instance()->getCurrentXsheet()->getXsheet();
@@ -1145,6 +1167,7 @@ public:
     // execute pasting
     clipboard->setMimeData(cloneData(m_beforeData), QClipboard::Clipboard);
     pasteCellsWithoutUndo(r0, c0, r1, c1, true, false, false);
+    m_tweensBefore.restore(xsh);
 
     // restore clipboard
     clipboard->setMimeData(mimeData, QClipboard::Clipboard);
@@ -1176,7 +1199,9 @@ public:
     TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_tweensBefore.memorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Paste Numbers"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -1475,6 +1500,107 @@ void getLevelSetFromData(const TCellData *cellData,
       levelSet.insert(tmpLevel.getPointer());
     }
   }
+}
+
+// Paste cells with the same preflight and undo setup for clipboard and staged
+// drawing data. additionalUndo is already staged and is transferred only after
+// the cell write succeeds.
+bool pasteCellDataImpl(TCellSelection *selection, const TCellData *cellData,
+                       int &r0, int &c0, int &r1, int &c1, bool &initUndo,
+                       bool rejectLockedDestinations,
+                       std::unique_ptr<TUndo> &additionalUndo) {
+  if (!selection || !cellData || selection->isEmpty()) return false;
+  if (cellData->getCellCount() == 0) {
+    DVGui::error(QObject::tr("No data to paste."));
+    return false;
+  }
+
+  XsheetViewer *viewer = TApp::instance()->getCurrentXsheetViewer();
+  if (viewer && !viewer->orientation()->isVerticalTimeline()) {
+    int cAdj = cellData->getColCount() - 1;
+    c0 -= cAdj;
+    c1 -= cAdj;
+  }
+  if (r0 < 0 || c0 < 0) return false;
+
+  int oldR0 = r0, oldC0 = c0, oldR1 = r1, oldC1 = c1;
+  TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+  if (rejectLockedDestinations) {
+    for (int c = c0; c < c0 + cellData->getColCount(); ++c) {
+      TXshColumn *column = xsh->getColumn(c);
+      if (column && column->isLocked()) return false;
+    }
+  }
+  if (!cellData->canChange(xsh, c0)) return false;
+
+  for (int i = 0; i < cellData->getCellCount(); ++i) {
+    if (!xsh->checkCircularReferences(cellData->getCell(i))) continue;
+    DVGui::error(QObject::tr(
+        "It is not possible to paste the cells: there is a circular "
+        "reference."));
+    return false;
+  }
+
+  std::map<int, std::string> emptyColumnNames;
+  if (Preferences::instance()->isLinkColumnNameWithLevelEnabled()) {
+    for (int c = c0; c < c0 + cellData->getColCount(); ++c) {
+      TXshColumn *column = xsh->getColumn(c);
+      if (!column || column->isEmpty()) {
+        if (!xsh->getStageObject(TStageObjectId::ColumnId(c))
+                 ->hasSpecifiedName())
+          emptyColumnNames[c] = "";
+        else
+          emptyColumnNames[c] =
+              xsh->getStageObject(TStageObjectId::ColumnId(c))->getName();
+      }
+    }
+  }
+
+  ShapeTweens::ColumnSnapshot tweensBefore;
+  tweensBefore.capture(xsh, c0, c0 + cellData->getColCount() - 1);
+  bool isPaste = pasteCellsWithoutUndo(cellData, r0, c0, r1, c1);
+
+  TCellSelection *cellSelection = dynamic_cast<TCellSelection *>(
+      TApp::instance()->getCurrentSelection()->getSelection());
+  if (cellSelection) cellSelection->selectCells(r0, c0, r1, c1);
+
+  std::vector<bool> areColumnsEmpty;
+  bool containsSoundColumn = false;
+  for (int c = c0; c <= c1; ++c) {
+    TXshColumn *column = xsh->getColumn(c);
+    if (!column) {
+      areColumnsEmpty.push_back(false);
+      continue;
+    }
+    if (!containsSoundColumn && column->getSoundColumn())
+      containsSoundColumn = true;
+    int newCr0, newCr1;
+    column->getRange(newCr0, newCr1);
+    areColumnsEmpty.push_back(column->isEmpty() ||
+                              (newCr0 == r0 && newCr1 == r1));
+  }
+  if (!isPaste) return false;
+
+  if (!initUndo) {
+    TUndoManager::manager()->beginBlock();
+    initUndo = true;
+  }
+
+  std::set<TXshLevel *> pastedLevels;
+  getLevelSetFromData(cellData, pastedLevels);
+  LevelCmd::addMissingLevelsToCast(pastedLevels);
+
+  if (additionalUndo) {
+    additionalUndo->redo();
+    TUndoManager::manager()->add(additionalUndo.release());
+  }
+  TUndoManager::manager()->add(new PasteCellsUndo(
+      r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, areColumnsEmpty,
+      containsSoundColumn, emptyColumnNames, std::move(tweensBefore)));
+  TApp::instance()->getCurrentScene()->setDirtyFlag(true);
+  if (containsSoundColumn)
+    TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
+  return true;
 }
 
 }  // namespace
@@ -1849,6 +1975,20 @@ void TCellSelection::doPaste() {
 
 //-----------------------------------------------------------------------------
 
+bool TCellSelection::pasteCellData(const TCellData *cellData,
+                                   std::unique_ptr<TUndo> &additionalUndo) {
+  int r0, c0, r1, c1;
+  getSelectedCells(r0, c0, r1, c1);
+  bool initUndo = false;
+  bool pasted   = pasteCellDataImpl(this, cellData, r0, c0, r1, c1, initUndo,
+                                    true, additionalUndo);
+  if (pasted) TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+  if (initUndo) TUndoManager::manager()->endBlock();
+  return pasted;
+}
+
+//-----------------------------------------------------------------------------
+
 void TCellSelection::pasteCells() {
   int r0, c0, r1, c1;
   getSelectedCells(r0, c0, r1, c1);
@@ -1871,95 +2011,10 @@ void TCellSelection::pasteCells() {
   const TCellData *cellData = dynamic_cast<const TCellData *>(mimeData);
   if (!cellData && cellKeyframeData) cellData = cellKeyframeData->getCellData();
   if (cellData) {
-    if (isEmpty())  // If the cell selection is empty, return.
+    std::unique_ptr<TUndo> noAdditionalUndo;
+    if (!pasteCellDataImpl(this, cellData, r0, c0, r1, c1, initUndo, false,
+                           noAdditionalUndo))
       return;
-
-    if (cellData->getCellCount() == 0) {
-      DVGui::error(QObject::tr("No data to paste."));
-      return;
-    }
-
-    if (viewer && !viewer->orientation()->isVerticalTimeline()) {
-      int cAdj = cellData->getColCount() - 1;
-      c0 -= cAdj;
-      c1 -= cAdj;
-    }
-
-    int oldR0 = r0;
-    int oldC0 = c0;
-    int oldR1 = r1;
-    int oldC1 = c1;
-    if (!cellData->canChange(xsh, c0)) return;
-
-    // Check Circular References
-    int i;
-    for (i = 0; i < cellData->getCellCount(); i++) {
-      if (!xsh->checkCircularReferences(cellData->getCell(i))) continue;
-      DVGui::error(
-          QObject::tr("It is not possible to paste the cells: there is a "
-                      "circular reference."));
-      return;
-    }
-
-    // pasting cells may change empty column names. So keep old column names for
-    // undo
-    std::map<int, std::string> emptyColumnNames;
-    if (Preferences::instance()->isLinkColumnNameWithLevelEnabled()) {
-      for (int c = c0; c < c0 + cellData->getColCount(); c++) {
-        TXshColumn *column = xsh->getColumn(c);
-        if (!column || column->isEmpty()) {
-          if (!xsh->getStageObject(TStageObjectId::ColumnId(c))
-                   ->hasSpecifiedName())
-            emptyColumnNames[c] = "";
-          else
-            emptyColumnNames[c] =
-                xsh->getStageObject(TStageObjectId::ColumnId(c))->getName();
-        }
-      }
-    }
-
-    bool isPaste = pasteCellsWithoutUndo(cellData, r0, c0, r1, c1);
-
-    // If the current selection is TCellSelection, select the pasted cells
-    TCellSelection *cellSelection = dynamic_cast<TCellSelection *>(
-        TApp::instance()->getCurrentSelection()->getSelection());
-    if (cellSelection) cellSelection->selectCells(r0, c0, r1, c1);
-
-    // Check if the columns were empty before the paste
-    // n.b. must do this after paste to get the correct column range
-    std::vector<bool> areColumnsEmpty;
-    bool containsSoundColumn = false;
-    int c;
-    for (c = c0; c <= c1; c++) {
-      TXshColumn *column = xsh->getColumn(c);
-      if (!column) {
-        areColumnsEmpty.push_back(false);
-        continue;
-      }
-      if (!containsSoundColumn && column->getSoundColumn())
-        containsSoundColumn = true;
-      int newCr0, newCr1;
-      column->getRange(newCr0, newCr1);
-      areColumnsEmpty.push_back(!column || column->isEmpty() ||
-                                (newCr0 == r0 && newCr1 == r1));
-    }
-    if (!isPaste) return;
-
-    initUndo = true;
-    TUndoManager::manager()->beginBlock();
-
-    // make sure that the pasting levels are registered in the scene cast
-    // it may rename the level if there is another level with the same name
-    std::set<TXshLevel *> pastedLevels;
-    getLevelSetFromData(cellData, pastedLevels);
-    LevelCmd::addMissingLevelsToCast(pastedLevels);
-
-    TUndoManager::manager()->add(new PasteCellsUndo(
-        r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, areColumnsEmpty,
-        containsSoundColumn, emptyColumnNames));
-    TApp::instance()->getCurrentScene()->setDirtyFlag(true);
-    if (containsSoundColumn)
-      TApp::instance()->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
   const TKeyframeData *keyframeData =
@@ -2472,6 +2527,8 @@ void TCellSelection::pasteDuplicateCells() {
 
     assert(newCellData->getCellCount() == cellData->getCellCount());
 
+    ShapeTweens::ColumnSnapshot tweensBefore;
+    tweensBefore.capture(xsh, c0, c0 + newCellData->getColCount() - 1);
     bool isPaste = pasteCellsWithoutUndo(newCellData, r0, c0, r1, c1);
 
     // If the current selection is TCellSelection, select the pasted cells
@@ -2511,9 +2568,9 @@ void TCellSelection::pasteDuplicateCells() {
     getLevelSetFromData(newCellData, pastedLevels);
     LevelCmd::addMissingLevelsToCast(pastedLevels);
 
-    TUndoManager::manager()->add(
-        new PasteCellsUndo(r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1,
-                           areColumnsEmpty, containsSoundColumn));
+    TUndoManager::manager()->add(new PasteCellsUndo(
+        r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, areColumnsEmpty,
+        containsSoundColumn, {}, std::move(tweensBefore)));
     TApp::instance()->getCurrentScene()->setDirtyFlag(true);
   }
 
@@ -2636,7 +2693,7 @@ void TCellSelection::deleteCells(bool withShift) {
 
   // Use unique_ptr to prevent memory leak in case of early return
   std::unique_ptr<DeleteCellsUndo> undo(
-      new DeleteCellsUndo(new TCellSelection(m_range), data, withShift));
+      new DeleteCellsUndo(r0, c0, r1, c1, data, withShift));
 
   deleteCellsWithoutUndo(r0, c0, r1, c1, withShift);
 
@@ -3492,6 +3549,8 @@ void TCellSelection::overWritePasteCells() {
     c1                    = c0 + cellData->getColCount() - 1;
     TCellData *beforeData = new TCellData();
     beforeData->setCells(xsh, r0, c0, r1, c1);
+    ShapeTweens::ColumnSnapshot tweensBefore;
+    tweensBefore.capture(xsh, c0, c1);
 
     /*-- Set Insert to False to perform Overwrite paste
             r1,c1 are resized according to the paste range
@@ -3534,7 +3593,7 @@ void TCellSelection::overWritePasteCells() {
      * before paste --*/
     TUndoManager::manager()->add(new OverwritePasteCellsUndo(
         r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, areColumnsEmpty, beforeData,
-        containsSoundColumn));
+        containsSoundColumn, std::move(tweensBefore)));
     TUndoManager::manager()->endBlock();
     TApp::instance()->getCurrentScene()->setDirtyFlag(true);
     if (containsSoundColumn)
@@ -3603,6 +3662,8 @@ void TCellSelection::overwritePasteNumbers() {
       c1 = c0 + cellData->getColCount() - 1;
     TCellData *beforeData = new TCellData();
     beforeData->setCells(xsh, r0, c0, r1, c1);
+    ShapeTweens::ColumnSnapshot tweensBefore;
+    tweensBefore.capture(xsh, c0, c1);
 
     bool isPaste = pasteNumbersWithoutUndo(r0, c0, r1, c1);
 
@@ -3614,7 +3675,8 @@ void TCellSelection::overwritePasteNumbers() {
     // r0,c0,r1,c1 : pasted region  oldR0,oldC0,oldR1,oldC1 : selected area
     // before pasting
     TUndoManager::manager()->add(new OverwritePasteNumbersUndo(
-        r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, beforeData));
+        r0, c0, r1, c1, oldR0, oldC0, oldR1, oldC1, beforeData,
+        std::move(tweensBefore)));
     TApp::instance()->getCurrentScene()->setDirtyFlag(true);
 
     delete beforeData;

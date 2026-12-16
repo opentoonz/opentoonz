@@ -2638,6 +2638,26 @@ void MainWindow::defineActions() {
                         "auto_input_cell_number");
   createMenuCellsAction(MI_FillEmptyCell, QT_TR_NOOP("&Fill In Empty Cells"),
                         "", "fill_empty_cells");
+  createMenuCellsAction(MI_CreateShapeTween, QT_TR_NOOP("Create Shape Tween"),
+                        "", "shapetween_create");
+  createMenuCellsAction(MI_RemoveShapeTween, QT_TR_NOOP("Remove Shape Tween"),
+                        "", "shapetween_remove");
+  createMenuCellsAction(MI_SetHoldFrame, QT_TR_NOOP("Set as hold frame"), "",
+                        "shapetween_set_hold")
+      ->setToolTip(tr("Makes the selected shape tween frames repeat the frame "
+                      "before them instead of showing their own inbetween."));
+  createMenuCellsAction(MI_SetInbetweenFrame,
+                        QT_TR_NOOP("Set as inbetween frame"), "",
+                        "shapetween_set_inbetween")
+      ->setToolTip(tr("Makes the selected shape tween frames show their own "
+                      "inbetween instead of repeating the frame before them."));
+  createMenuCellsAction(MI_ShapeTweenSettings,
+                        QT_TR_NOOP("Shape Tween Settings..."), "", "gear");
+  createMenuCellsAction(MI_PasteAsDrawings, QT_TR_NOOP("Paste as Drawings"),
+                        "");
+  createMenuCellsAction(MI_ConvertInbetweenToDrawing,
+                        QT_TR_NOOP("Convert inbetween to drawing"), "",
+                        "convert");
 
   // Menu - Play
 

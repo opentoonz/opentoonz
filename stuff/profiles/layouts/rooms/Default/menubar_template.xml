@@ -178,6 +178,8 @@
         <command>MI_InsertFx</command>
         <command>MI_NewOutputFx</command>
         <separator/>
+        <command>MI_CreateShapeTween</command>
+        <separator/>
         <command>MI_InsertSceneFrame</command>
         <command>MI_RemoveSceneFrame</command>
         <command>MI_InsertGlobalKeyframe</command>
@@ -218,6 +220,18 @@
         <command>MI_Rolldown</command>
         <command>MI_TimeStretch</command>
         <command>MI_AutoInputCellNumber</command>
+        <separator/>
+        <menu title="Shape Tween">
+            <command>MI_CreateShapeTween</command>
+            <command>MI_RemoveShapeTween</command>
+            <separator/>
+            <command>MI_SetInbetweenFrame</command>
+            <command>MI_SetHoldFrame</command>
+            <separator/>
+            <command>MI_ShapeTweenSettings</command>
+            <command>MI_ConvertInbetweenToDrawing</command>
+            <command>MI_PasteAsDrawings</command>
+        </menu>
         <separator/>
         <menu title="Drawing Substitution">
             <command>MI_DrawingSubBackward</command>
