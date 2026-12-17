@@ -39,7 +39,6 @@ jobs:
     runs-on: ${{ inputs.runner || 'macos-26' }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@v6
@@ -80,6 +79,8 @@ jobs:
             fi
             echo "$pkg took $((SECONDS - start))s"
           done
+
+          brew linkage --test qt@5 opencv@4 openexr openjph libmypaint
 
           # An unavailable compiler cache must not prevent a normal build.
           if command -v ccache >/dev/null || install_package ccache; then
@@ -153,6 +154,7 @@ jobs:
         run: |
           cd toonz/build/toonz
           cp -pr ../../../stuff OpenToonz.app/portablestuff
+          cp ../../../LICENSE.txt OpenToonz.app/Contents/Resources/licenses/OpenToonz-LICENSE.txt
           "$QT_PREFIX/bin/macdeployqt" OpenToonz.app -verbose=0 -always-overwrite \
             -executable=OpenToonz.app/Contents/MacOS/lzocompress \
             -executable=OpenToonz.app/Contents/MacOS/lzodecompress \
@@ -161,112 +163,16 @@ jobs:
             -executable=OpenToonz.app/Contents/MacOS/tconverter \
             -executable=OpenToonz.app/Contents/MacOS/tfarmcontroller \
             -executable=OpenToonz.app/Contents/MacOS/tfarmserver
-      - name: Bundle Homebrew libraries
+      - name: Relocate macOS runtime dependencies
         timeout-minutes: 15
         run: |
-          set -o pipefail
-          PREFIX=$(brew --prefix)
-          cd toonz/build/toonz/OpenToonz.app/Contents
-          WORK=$(mktemp -d "$RUNNER_TEMP/bundle.XXXXXX")
-          trap 'rm -rf "$WORK"' EXIT
-
-          # Keep framework-relative paths intact when checking Qt references.
-          scan_refs() {
-            for f in Frameworks/*.dylib MacOS/*; do
-              otool -L "$f" | awk 'NR>1 {print $1}'
-            done | awk -v prefix="$PREFIX/" 'index($0,prefix)==1 || /^@rpath\//' | sort -u
-          }
-
-          pass=0
-          copied=0
-          while (( pass < 20 )); do
-            pass=$((pass + 1))
-            scan_refs > "$WORK/refs"
-            copied=0
-            while read -r ref; do
-              name=${ref##*/}
-              [[ -e "Frameworks/$name" || -e "Frameworks/${ref#@rpath/}" ]] && continue
-              src=$ref
-              if [[ $ref == @rpath/* ]]; then
-                for candidate in "$PREFIX/lib/$name" "$PREFIX"/opt/*/lib/"$name"; do
-                  if [[ -f "$candidate" ]]; then
-                    src=$candidate
-                    break
-                  fi
-                done
-              fi
-              [[ -f "$src" ]] || continue
-              echo "Bundling $src"
-              lipo "$src" -verify_arch "$(uname -m)"
-              cp -L "$src" "Frameworks/$name"
-              chmod u+w "Frameworks/$name"
-              install_name_tool -id "@executable_path/../Frameworks/$name" "Frameworks/$name"
-              copied=1
-            done < "$WORK/refs"
-            [[ $copied == 0 ]] && break
-          done
-          if (( copied != 0 )); then
-            echo "::error::Bundle Homebrew libraries exceeded 20 passes"
-            exit 1
-          fi
-
-          # The final pass includes dependencies of every newly copied library.
-          missing=0
-          while read -r ref; do
-            if [[ ! -e "Frameworks/${ref##*/}" && ! -e "Frameworks/${ref#@rpath/}" ]]; then
-              echo "::error::Missing library $ref"
-              missing=1
-            fi
-          done < "$WORK/refs"
-          exit "$missing"
-      - name: Modify Library Paths
-        timeout-minutes: 10
-        run: |
-          cd toonz/build/toonz/OpenToonz.app/Contents/Frameworks
-          for TARGETLIB in *.dylib; do
-            otool -L "$TARGETLIB" | grep ".dylib" | grep -v "$TARGETLIB" | grep -v "@executable_path/../Frameworks" | awk '{print $1}' | while read -r FROMPATH; do
-              LIBNAME=$(basename "$FROMPATH")
-              if [[ -e ./$LIBNAME ]]; then
-                install_name_tool -change "$FROMPATH" "@executable_path/../Frameworks/$LIBNAME" "$TARGETLIB"
-              fi
-            done
-          done
-      - name: Create Artifact
-        timeout-minutes: 15
-        run: |
-          cd toonz/build/toonz
-          echo "Creating DMG..."
-          ATTEMPT=1
-          until hdiutil create -volname OpenToonz -srcfolder OpenToonz.app -ov -format UDZO OpenToonz.dmg </dev/null && [ -f OpenToonz.dmg ]; do
-            echo "Attempt $ATTEMPT failed to build DMG."
-            if [ $ATTEMPT -eq 5 ]; then
-              echo ">>> DMG file creation failed after 5 attempts. Aborting!"
-              exit 1
-            fi
-            ATTEMPT=$((ATTEMPT + 1))
-            echo "Retrying in 5 seconds..."
-            sleep 5
-          done
-          echo "DMG created successfully."
-      - name: Verify packaged SuperLU notices and symbols
-        timeout-minutes: 10
-        run: |
-          dmg=toonz/build/toonz/OpenToonz.dmg
-          hdiutil verify "$dmg" </dev/null
-          mountpoint=$(mktemp -d "$RUNNER_TEMP/tentoonz-dmg.XXXXXX")
-          hdiutil attach "$dmg" -readonly -nobrowse -noautoopen -noverify -mountpoint "$mountpoint" </dev/null
-          trap 'hdiutil detach "$mountpoint" -force || true' EXIT
-          contents="$mountpoint/OpenToonz.app/Contents"
-          for notice in README NOTICES.txt; do
-            cmp "thirdparty/superlu/SuperLU_4.1/$notice" \
-              "$contents/Resources/licenses/SuperLU-4.1/$notice"
-          done
-          symbols=$(nm "$contents/Frameworks/libtnzext.dylib" "$contents/MacOS/OpenToonz")
-          if grep -Ei 'mc64|dgsisx|dldperm' <<< "$symbols"; then
-            echo "::error::The packaged application contains the excluded MC64 solver path"
-            exit 1
-          fi
+          node ci/macos/bundle-linkage.cjs relocate \
+            toonz/build/toonz/OpenToonz.app "$(uname -m)" "$(brew --prefix)"
+      - name: Create and verify the macOS disk image
+        timeout-minutes: 25
+        run: bash ci/macos/package-dmg.sh
       - uses: actions/upload-artifact@v6
         with:
           name: Opentoonz-${{ runner.os }}-${{ github.sha }}
           path: toonz/build/toonz/OpenToonz.dmg
+          if-no-files-found: error
