@@ -8,14 +8,28 @@ if(NOT TARGET superlu::superlu)
         "or use -DWITH_SYSTEM_SUPERLU=OFF for bundled SuperLU 4.1.")
 endif()
 
+get_target_property(_superlu_includes superlu::superlu INTERFACE_INCLUDE_DIRECTORIES)
+unset(TENTOONZ_SYSTEM_SUPERLU_HEADERS CACHE)
+find_path(TENTOONZ_SYSTEM_SUPERLU_HEADERS slu_ddefs.h
+    PATHS ${_superlu_includes} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+if(NOT TENTOONZ_SYSTEM_SUPERLU_HEADERS OR
+   NOT EXISTS "${TENTOONZ_SYSTEM_SUPERLU_HEADERS}/slu_util.h")
+    message(FATAL_ERROR
+        "System SuperLU package '${superlu_DIR}' does not export its solver headers.")
+endif()
+
 include(CheckCXXSourceCompiles)
 include(CMakePushCheckState)
-cmake_push_check_state(RESET)
-set(CMAKE_REQUIRED_LIBRARIES superlu::superlu)
-unset(TENTOONZ_SYSTEM_SUPERLU_ABI CACHE)
-check_cxx_source_compiles([=[
+function(_tentoonz_check_system_superlu)
+    cmake_push_check_state(RESET)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+    set(CMAKE_REQUIRED_LIBRARIES superlu::superlu)
+    set(CMAKE_REQUIRED_DEFINITIONS
+        "-DTENTOONZ_SYSTEM_SUPERLU_HEADER=\"${TENTOONZ_SYSTEM_SUPERLU_HEADERS}/slu_ddefs.h\"")
+    unset(TENTOONZ_SYSTEM_SUPERLU_ABI CACHE)
+    check_cxx_source_compiles([=[
     extern "C" {
-    #include <slu_ddefs.h>
+    #include TENTOONZ_SYSTEM_SUPERLU_HEADER
     }
     #include <type_traits>
     #if !defined(SUPERLU_MAJOR_VERSION) || SUPERLU_MAJOR_VERSION < 5 || SUPERLU_MAJOR_VERSION > 7
@@ -35,8 +49,10 @@ check_cxx_source_compiles([=[
         dgstrs(NOTRANS, &l, &u, &perm_c, &perm_r, &b, &stat, &info);
         return info;
     }
-]=] TENTOONZ_SYSTEM_SUPERLU_ABI)
-cmake_pop_check_state()
+    ]=] TENTOONZ_SYSTEM_SUPERLU_ABI)
+    cmake_pop_check_state()
+endfunction()
+_tentoonz_check_system_superlu()
 if(NOT TENTOONZ_SYSTEM_SUPERLU_ABI)
     message(FATAL_ERROR
         "Incompatible system SuperLU in '${superlu_DIR}'. Tentoonz requires "
