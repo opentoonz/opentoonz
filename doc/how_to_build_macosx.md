@@ -69,6 +69,27 @@ mv ~/Downloads/boost_1_72_0.tar.bz2 .   #or whatever the boost filename you down
 tar xvjf boost_1_72_0.tar.bz2
 ```
 
+### SuperLU on macOS
+
+The default macOS configuration compiles the checked-in SuperLU 4.1
+double-precision sources with the application's toolchain and selected
+architecture. This preserves the bundled factorization patch and does not
+use the legacy Intel-only static archive. Accelerate supplies the BLAS
+routines. No additional library download is required. Use a fresh build
+directory when changing architectures or switching from a previous build.
+
+For the Ninja configuration used by macOS CI, build and run the independent
+solver smoke test before building the full application:
+
+```sh
+ninja superlu_smoke
+lipo -verify_arch "$(uname -m)" superlu/libtentoonz_superlu.a
+./superlu/superlu_smoke
+```
+
+The smoke test checks numerical results and concurrent factorization; it
+does not establish full application or thread-safety correctness.
+
 ### Configure environment and Build OpenToonz
 
 1. Create the build directory with the following:

@@ -110,12 +110,22 @@ jobs:
             -DQt5_DIR=$QT_PREFIX/lib/cmake/Qt5 \
             -DCMAKE_PREFIX_PATH="$QT_PREFIX/lib/cmake/Qt5;$(brew --prefix)" \
             -DOpenCV_DIR=$(brew --prefix opencv@4)/lib/cmake/opencv4 \
-            -DWITH_TRANSLATION=OFF
+            -DWITH_TRANSLATION=OFF \
+            -DWITH_SYSTEM_SUPERLU=OFF \
+            -DCMAKE_OSX_ARCHITECTURES="$(uname -m)"
+          ninja superlu_smoke
+          lipo -verify_arch "$(uname -m)" superlu/libtentoonz_superlu.a
+          lipo -verify_arch "$(uname -m)" superlu/superlu_smoke
+          ./superlu/superlu_smoke
           ninja -j $(sysctl -n hw.ncpu)
+          lipo -verify_arch "$(uname -m)" tnzext/libtnzext.dylib
       - name: Introduce Libraries and Stuff
         run: |
           cd toonz/build/toonz
           cp -pr ../../../stuff OpenToonz.app/portablestuff
+          mkdir -p OpenToonz.app/Contents/Resources/licenses
+          cp ../../../thirdparty/superlu/SuperLU_4.1/README \
+            OpenToonz.app/Contents/Resources/licenses/SuperLU-4.1.txt
           "$QT_PREFIX/bin/macdeployqt" OpenToonz.app -verbose=0 -always-overwrite \
             -executable=OpenToonz.app/Contents/MacOS/lzocompress \
             -executable=OpenToonz.app/Contents/MacOS/lzodecompress \
