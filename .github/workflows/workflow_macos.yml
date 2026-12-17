@@ -1,8 +1,8 @@
 name: MacOS Build
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
-  cancel-in-progress: ${{ github.head_ref != '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 on:
   push:
@@ -21,19 +21,33 @@ on:
       - '!doc/**'
       - '!**/.github/**'
       - '.github/workflows/workflow_macos.yml'
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macOS runner image'
+        required: false
+        default: 'macos-26'
+        type: choice
+        options:
+          - macos-26
+          - macos-15
 
 jobs:
   macOS:
     timeout-minutes: 180 # Stop job if it exceeds expected build time
     # Homebrew no longer provides current bottles for macos-15-intel.
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    env:
+      CCACHE_DIR: ${{ runner.temp }}/ccache
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@v6
 
       - name: Install libraries
         id: libraries
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
+        timeout-minutes: 25
         run: |
           set -o pipefail
           log=$(mktemp "$RUNNER_TEMP/brew.XXXXXX")
@@ -45,7 +59,7 @@ jobs:
               return 0
             fi
             for attempt in 1 2 3; do
-              if brew install "$pkg" 2>&1 | tee "$log"; then
+              if brew install --force-bottle "$pkg" 2>&1 | tee "$log"; then
                 return 0
               fi
               if [[ $attempt == 3 ]] || ! grep -Eqi 'download failed|failed to download|curl: [(]|connection reset' "$log"; then
@@ -82,15 +96,16 @@ jobs:
       - name: Set up cache
         if: steps.libraries.outputs.launcher
         run: |
-          mkdir -p ~/.ccache
+          mkdir -p "$CCACHE_DIR"
       - uses: actions/cache@v5
         if: steps.libraries.outputs.launcher
         with:
-          path: ~/.ccache
+          path: ${{ runner.temp }}/ccache
           key: ${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build libtiff
+        timeout-minutes: 10
         run: |
           cd thirdparty/tiff-4.0.3
           # The bundled config.sub predates Apple Silicon.
@@ -98,6 +113,7 @@ jobs:
           CFLAGS='-fPIC' CXXFLAGS='-fPIC' ./configure --disable-lzma
           make -j $(sysctl -n hw.ncpu)
       - name: Build
+        timeout-minutes: 90
         run: |
           export PKG_CONFIG_PATH="$(brew --prefix jpeg-turbo)/lib/pkgconfig:$PKG_CONFIG_PATH"
           cd toonz
@@ -125,11 +141,15 @@ jobs:
           lipo -info superlu/superlu_smoke
           lipo -verify_arch "$(uname -m)" superlu/superlu_smoke
           otool -L superlu/superlu_smoke
-          ./superlu/superlu_smoke
+          perl -e 'alarm 60; exec @ARGV' ./superlu/superlu_smoke
           ninja -j $(sysctl -n hw.ncpu)
+          if [[ "${{ steps.libraries.outputs.launcher }}" == "ccache" ]]; then
+            ccache -s
+          fi
           lipo -info tnzext/libtnzext.dylib
           lipo -verify_arch "$(uname -m)" tnzext/libtnzext.dylib
       - name: Introduce Libraries and Stuff
+        timeout-minutes: 15
         run: |
           cd toonz/build/toonz
           cp -pr ../../../stuff OpenToonz.app/portablestuff
@@ -142,6 +162,7 @@ jobs:
             -executable=OpenToonz.app/Contents/MacOS/tfarmcontroller \
             -executable=OpenToonz.app/Contents/MacOS/tfarmserver
       - name: Bundle Homebrew libraries
+        timeout-minutes: 15
         run: |
           set -o pipefail
           PREFIX=$(brew --prefix)
@@ -156,7 +177,10 @@ jobs:
             done | awk -v prefix="$PREFIX/" 'index($0,prefix)==1 || /^@rpath\//' | sort -u
           }
 
-          while true; do
+          pass=0
+          copied=0
+          while (( pass < 20 )); do
+            pass=$((pass + 1))
             scan_refs > "$WORK/refs"
             copied=0
             while read -r ref; do
@@ -181,6 +205,10 @@ jobs:
             done < "$WORK/refs"
             [[ $copied == 0 ]] && break
           done
+          if (( copied != 0 )); then
+            echo "::error::Bundle Homebrew libraries exceeded 20 passes"
+            exit 1
+          fi
 
           # The final pass includes dependencies of every newly copied library.
           missing=0
@@ -192,6 +220,7 @@ jobs:
           done < "$WORK/refs"
           exit "$missing"
       - name: Modify Library Paths
+        timeout-minutes: 10
         run: |
           cd toonz/build/toonz/OpenToonz.app/Contents/Frameworks
           for TARGETLIB in *.dylib; do
@@ -203,14 +232,15 @@ jobs:
             done
           done
       - name: Create Artifact
+        timeout-minutes: 15
         run: |
           cd toonz/build/toonz
           echo "Creating DMG..."
           ATTEMPT=1
-          until "$QT_PREFIX/bin/macdeployqt" OpenToonz.app -dmg -verbose=0 && [ -f OpenToonz.dmg ]; do
+          until hdiutil create -volname OpenToonz -srcfolder OpenToonz.app -ov -format UDZO OpenToonz.dmg </dev/null && [ -f OpenToonz.dmg ]; do
             echo "Attempt $ATTEMPT failed to build DMG."
-            if [ $ATTEMPT -eq 10 ]; then
-              echo ">>> DMG file creation failed after 10 attempts. Aborting!"
+            if [ $ATTEMPT -eq 5 ]; then
+              echo ">>> DMG file creation failed after 5 attempts. Aborting!"
               exit 1
             fi
             ATTEMPT=$((ATTEMPT + 1))
@@ -219,12 +249,13 @@ jobs:
           done
           echo "DMG created successfully."
       - name: Verify packaged SuperLU notices and symbols
+        timeout-minutes: 10
         run: |
           dmg=toonz/build/toonz/OpenToonz.dmg
-          hdiutil verify "$dmg"
+          hdiutil verify "$dmg" </dev/null
           mountpoint=$(mktemp -d "$RUNNER_TEMP/tentoonz-dmg.XXXXXX")
-          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mountpoint"
-          trap 'hdiutil detach "$mountpoint"' EXIT
+          hdiutil attach "$dmg" -readonly -nobrowse -noautoopen -noverify -mountpoint "$mountpoint" </dev/null
+          trap 'hdiutil detach "$mountpoint" -force || true' EXIT
           contents="$mountpoint/OpenToonz.app/Contents"
           for notice in README NOTICES.txt; do
             cmp "thirdparty/superlu/SuperLU_4.1/$notice" \
