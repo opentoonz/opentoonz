@@ -95,6 +95,9 @@ public:
     return m_vi ? m_vi->getStroke(m_strokeIndex) : nullptr;
   }
 
+  bool matchesImage(const TVectorImageP& vi) const { return m_vi == vi; }
+  void refreshAfterSmooth() { resetControlPoints(); }
+
   // Stroke index accessors
   void setStrokeIndex(int strokeIndex) { m_strokeIndex = strokeIndex; }
   int getStrokeIndex() const { return m_strokeIndex; }
