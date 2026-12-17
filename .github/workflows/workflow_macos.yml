@@ -137,9 +137,9 @@ jobs:
             exit 1
           fi
           lipo -info superlu/libtentoonz_superlu.a
-          lipo -verify_arch "$(uname -m)" superlu/libtentoonz_superlu.a
+          lipo superlu/libtentoonz_superlu.a -verify_arch "$(uname -m)"
           lipo -info superlu/superlu_smoke
-          lipo -verify_arch "$(uname -m)" superlu/superlu_smoke
+          lipo superlu/superlu_smoke -verify_arch "$(uname -m)"
           otool -L superlu/superlu_smoke
           perl -e 'alarm 60; exec @ARGV' ./superlu/superlu_smoke
           ninja -j $(sysctl -n hw.ncpu)
@@ -147,7 +147,7 @@ jobs:
             ccache -s
           fi
           lipo -info tnzext/libtnzext.dylib
-          lipo -verify_arch "$(uname -m)" tnzext/libtnzext.dylib
+          lipo tnzext/libtnzext.dylib -verify_arch "$(uname -m)"
       - name: Introduce Libraries and Stuff
         timeout-minutes: 15
         run: |
