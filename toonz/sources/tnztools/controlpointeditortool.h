@@ -71,7 +71,7 @@ class ControlPointEditorTool final : public TTool {
   TUndo* m_undo;
 
   const TStroke* m_smoothStroke = nullptr;
-  int m_smoothStrokeId = -1;
+  int m_smoothStrokeId          = -1;
   std::vector<TThickPoint> m_smoothLastPoints;
   double m_smoothSpent = 0.0;
 

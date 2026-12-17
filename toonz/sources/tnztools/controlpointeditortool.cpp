@@ -237,13 +237,12 @@ void ControlPointEditorTool::updateTranslation() {
 
 QString ControlPointEditorTool::smoothSelectedStroke() {
   auto *app = getApplication();
-  if (!isEnabled() || isBusy() ||
-      app->getCurrentTool()->getTool() != this ||
+  if (!isEnabled() || isBusy() || app->getCurrentTool()->getTool() != this ||
       app->getCurrentObject()->isSpline())
     return tr("Select an editable vector stroke first.");
 
   TVectorImageP vi(getImage(false));
-  const int index = m_controlPointEditorStroke.getStrokeIndex();
+  const int index        = m_controlPointEditorStroke.getStrokeIndex();
   TXshSimpleLevel *level = app->getCurrentLevel()->getSimpleLevel();
   StrokeSelection editable;
   if (!vi || !level || !m_controlPointEditorStroke.matchesImage(vi) ||
@@ -281,8 +280,8 @@ QString ControlPointEditorTool::smoothSelectedStroke() {
                                ControlPointSmooth::monotone(points)
                            ? 0.1
                            : 0.0;
-  auto result = ControlPointSmooth::simplify(
-      points, closed, std::max(0.0, limit - m_smoothSpent));
+  auto result        = ControlPointSmooth::simplify(
+             points, closed, std::max(0.0, limit - m_smoothSpent));
   if (!result.removed ||
       (limit > 0.0 && !ControlPointSmooth::monotone(result.points)))
     return tr("No further shape-preserving simplification is available.");
@@ -292,19 +291,19 @@ QString ControlPointEditorTool::smoothSelectedStroke() {
   for (const auto &p : result.points)
     replacement.emplace_back(p[0], p[1], p[2]);
 
-  auto undo = std::make_unique<UndoControlPointEditor>(level, getCurrentFid(),
-                                                      false);
+  auto undo =
+      std::make_unique<UndoControlPointEditor>(level, getCurrentFid(), false);
   undo->addOldStroke(index, vi->getVIStroke(index));
   TStroke previous(*stroke);
   stroke->reshape(replacement.data(), static_cast<int>(replacement.size()));
   vi->notifyChangedStrokes(index, &previous);
-  m_smoothStroke = stroke;
+  m_smoothStroke   = stroke;
   m_smoothStrokeId = stroke->getId();
   m_smoothSpent += result.error;
   m_smoothLastPoints = std::move(replacement);
   m_controlPointEditorStroke.refreshAfterSmooth();
   m_lastPointSelected = -1;
-  m_action = NONE;
+  m_action            = NONE;
   lock.unlock();
   m_selection.selectNone();
   TUndoManager::manager()->add(undo.release());

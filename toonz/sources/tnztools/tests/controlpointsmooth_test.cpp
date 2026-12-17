@@ -1,5 +1,6 @@
 // Standalone geometry regressions:
-// g++ -std=c++17 -Wall -Wextra -Werror controlpointsmooth_test.cpp -o smooth-test
+// g++ -std=c++17 -Wall -Wextra -Werror controlpointsmooth_test.cpp -o
+// smooth-test
 #include "../controlpointsmooth.h"
 #include <cassert>
 #include <iostream>
@@ -14,13 +15,13 @@ std::vector<Point> line(std::size_t count) {
 }
 
 int main() {
-  auto p = line(50);
+  auto p     = line(50);
   auto first = simplify(p, false, 0.1);
   assert(first.removed == 15 && first.points.size() == 137);
   assert(first.points.front() == p.front());
   assert(first.points.back() == p.back());
   double spent = first.error;
-  p = first.points;
+  p            = first.points;
   while (p.size() > 5) {
     const auto next = simplify(p, false, 0.1 - spent);
     assert(next.removed > 0);
@@ -37,18 +38,19 @@ int main() {
     p[i][1] = static_cast<double>(i % 8 <= 4 ? i % 8 : 8 - i % 8);
   assert(!simplify(p, false, 0.1).removed);
 
-  // Pressure variations cannot be discarded merely because the line is straight.
-  p = line(3);
+  // Pressure variations cannot be discarded merely because the line is
+  // straight.
+  p       = line(3);
   p[2][2] = 20.0;
   assert(!simplify(p, false, 0.1).removed);
 
   // Closure is exact and the three-point closed minimum is preserved.
-  p = line(4);
+  p        = line(4);
   p.back() = p.front();
   assert(!simplify(p, true, 0.1).removed);
 
-  p = line(3);
-  p[2][1] = 0.02;
+  p                = line(3);
+  p[2][1]          = 0.02;
   auto approximate = simplify(p, false, 0.1);
   assert(approximate.removed == 1 && approximate.error <= 0.1);
   assert(!simplify(p, false, 0.0).removed);

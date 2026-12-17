@@ -22,8 +22,7 @@ inline double distance(const Point &a, const Point &b) {
 }
 
 inline bool finite(const Point &p) {
-  return std::isfinite(p[0]) && std::isfinite(p[1]) &&
-         std::isfinite(p[2]);
+  return std::isfinite(p[0]) && std::isfinite(p[1]) && std::isfinite(p[2]);
 }
 
 inline bool smoothJoin(const Point &before, const Point &at,
@@ -41,22 +40,21 @@ inline bool smoothJoin(const Point &before, const Point &at,
 // maximum deviation bounds the entire curves, not just sampled positions.
 inline bool mergePair(const Point *p, Point &control, double &error) {
   if (!smoothJoin(p[1], p[2], p[3])) return false;
-  const double left = distance(p[1], p[2]);
+  const double left  = distance(p[1], p[2]);
   const double right = distance(p[2], p[3]);
-  const double t = left / (left + right);
+  const double t     = left / (left + right);
   if (!std::isfinite(t) || t < 1e-6 || t > 1.0 - 1e-6) return false;
 
   // Solve the two de Casteljau equations for the unknown handle and
   // average the estimates in proportion to their numerical conditioning.
   const Point a = mix(p[0], p[1], 1.0 / t);
   const Point b = mix(p[4], p[3], 1.0 / (1.0 - t));
-  control = mix(a, b, 1.0 - t);
+  control       = mix(a, b, 1.0 - t);
   if (!finite(control) || control[2] < 0.0) return false;
   const Point l = mix(p[0], control, t);
   const Point r = mix(control, p[4], t);
   const Point m = mix(l, r, t);
-  error = std::max({distance(l, p[1]), distance(m, p[2]),
-                    distance(r, p[3])});
+  error = std::max({distance(l, p[1]), distance(m, p[2]), distance(r, p[3])});
   return std::isfinite(error);
 }
 
@@ -67,7 +65,7 @@ inline bool monotone(const std::vector<Point> &points) {
   for (int axis = 0; axis < 2; ++axis) {
     if (points.front()[axis] == points.back()[axis]) continue;
     const double sign = points.front()[axis] < points.back()[axis] ? 1 : -1;
-    bool ordered = true;
+    bool ordered      = true;
     for (std::size_t i = 1; i < points.size(); ++i)
       if (sign * (points[i][axis] - points[i - 1][axis]) < 0) {
         ordered = false;
@@ -81,7 +79,7 @@ inline bool monotone(const std::vector<Point> &points) {
 struct Result {
   std::vector<Point> points;
   std::size_t removed = 0;
-  double error = 0.0;
+  double error        = 0.0;
 };
 
 inline Result simplify(const std::vector<Point> &points, bool closed,
@@ -93,7 +91,7 @@ inline Result simplify(const std::vector<Point> &points, bool closed,
       (closed && points.front() != points.back()))
     return result;
 
-  const std::size_t count = (points.size() - 1) / 4 + (closed ? 0 : 1);
+  const std::size_t count   = (points.size() - 1) / 4 + (closed ? 0 : 1);
   const std::size_t minimum = closed ? 3 : 2;
   if (count <= minimum) return result;
 
@@ -110,8 +108,7 @@ inline Result simplify(const std::vector<Point> &points, bool closed,
         smoothJoin(points[i + 3], points[i + 4], points[i + 5]) &&
         mergePair(&points[i], a, ea) && mergePair(&points[i + 4], b, eb)) {
       const double error = std::max(ea, eb);
-      if (error <= budget - result.error &&
-          smoothJoin(a, points[i + 4], b) &&
+      if (error <= budget - result.error && smoothJoin(a, points[i + 4], b) &&
           smoothJoin(mix(points[i], points[i + 1], -1.0), points[i], a) &&
           smoothJoin(b, points[i + 8],
                      mix(points[i + 8], points[i + 7], -1.0))) {
