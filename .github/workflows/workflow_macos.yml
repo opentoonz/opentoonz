@@ -38,7 +38,6 @@ jobs:
     # Homebrew no longer provides current bottles for macos-15-intel.
     runs-on: ${{ inputs.runner || 'macos-26' }}
     env:
-      CCACHE_DIR: ${{ runner.temp }}/ccache
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -92,6 +91,7 @@ jobs:
           brew unlink qt@5 || true
           brew link qt@5 || true
           echo "QT_PREFIX=$(brew --prefix qt@5)" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
 
       - name: Set up cache
         if: steps.libraries.outputs.launcher
