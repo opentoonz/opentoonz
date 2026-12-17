@@ -2,7 +2,8 @@
 # architecture as the application. Do not link the old Intel-only archive.
 set(_superlu_src "${SDKROOT}/superlu/SuperLU_4.1/SRC")
 
-# Matches the double-precision target in the vendored SRC/Makefile.
+# The application's double-precision solver does not use the dgsisx driver,
+# its dldperm wrapper, or the separately licensed MC64 routines.
 set(_superlu_sources
     lsame.c
     xerbla.c
@@ -22,7 +23,6 @@ set(_superlu_sources
     ilu_relax_snode.c
     ilu_heap_relax_snode.c
     mark_relax.c
-    mc64ad.c
     qselect.c
     dgssv.c
     dgssvx.c
@@ -51,9 +51,7 @@ set(_superlu_sources
     dmemory.c
     dutil.c
     dmyblas2.c
-    dgsisx.c
     dgsitrf.c
-    dldperm.c
     ilu_ddrop_row.c
     ilu_dsnode_dfs.c
     ilu_dcolumn_dfs.c

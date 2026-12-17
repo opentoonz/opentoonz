@@ -114,6 +114,12 @@ jobs:
             -DWITH_SYSTEM_SUPERLU=OFF \
             -DCMAKE_OSX_ARCHITECTURES="$(uname -m)"
           ninja superlu_smoke
+          members=$(ar -t superlu/libtentoonz_superlu.a)
+          symbols=$(nm superlu/libtentoonz_superlu.a)
+          if grep -Ei 'mc64|dgsisx|dldperm' <<< "$members"$'\n'"$symbols"; then
+            echo "::error::The bundled SuperLU archive contains the excluded MC64 solver path"
+            exit 1
+          fi
           lipo -info superlu/libtentoonz_superlu.a
           lipo -verify_arch "$(uname -m)" superlu/libtentoonz_superlu.a
           lipo -info superlu/superlu_smoke
@@ -127,9 +133,6 @@ jobs:
         run: |
           cd toonz/build/toonz
           cp -pr ../../../stuff OpenToonz.app/portablestuff
-          mkdir -p OpenToonz.app/Contents/Resources/licenses
-          cp ../../../thirdparty/superlu/SuperLU_4.1/README \
-            OpenToonz.app/Contents/Resources/licenses/SuperLU-4.1.txt
           "$QT_PREFIX/bin/macdeployqt" OpenToonz.app -verbose=0 -always-overwrite \
             -executable=OpenToonz.app/Contents/MacOS/lzocompress \
             -executable=OpenToonz.app/Contents/MacOS/lzodecompress \
@@ -215,15 +218,23 @@ jobs:
             sleep 5
           done
           echo "DMG created successfully."
-      - name: Verify packaged SuperLU notice
+      - name: Verify packaged SuperLU notices and symbols
         run: |
           dmg=toonz/build/toonz/OpenToonz.dmg
           hdiutil verify "$dmg"
           mountpoint=$(mktemp -d "$RUNNER_TEMP/tentoonz-dmg.XXXXXX")
           hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mountpoint"
           trap 'hdiutil detach "$mountpoint"' EXIT
-          cmp thirdparty/superlu/SuperLU_4.1/README \
-            "$mountpoint/OpenToonz.app/Contents/Resources/licenses/SuperLU-4.1.txt"
+          contents="$mountpoint/OpenToonz.app/Contents"
+          for notice in README NOTICES.txt; do
+            cmp "thirdparty/superlu/SuperLU_4.1/$notice" \
+              "$contents/Resources/licenses/SuperLU-4.1/$notice"
+          done
+          symbols=$(nm "$contents/Frameworks/libtnzext.dylib" "$contents/MacOS/OpenToonz")
+          if grep -Ei 'mc64|dgsisx|dldperm' <<< "$symbols"; then
+            echo "::error::The packaged application contains the excluded MC64 solver path"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v6
         with:
           name: Opentoonz-${{ runner.os }}-${{ github.sha }}

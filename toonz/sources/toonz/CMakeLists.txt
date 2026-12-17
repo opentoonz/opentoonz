@@ -462,6 +462,16 @@ else()
     set(MACOSX_BUNDLE_ICON_FILE "OpenToonz.icns")
     set_source_files_properties(OpenToonz.icns PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
     add_executable(OpenToonz MACOSX_BUNDLE OpenToonz.icns ${HEADERS} ${SOURCES} ${OBJCSOURCES} ${RESOURCES})
+    if(BUILD_ENV_APPLE AND NOT WITH_SYSTEM_SUPERLU)
+        set(_superlu_notices
+            "${SDKROOT}/superlu/SuperLU_4.1/README"
+            "${SDKROOT}/superlu/SuperLU_4.1/NOTICES.txt"
+        )
+        set_source_files_properties(${_superlu_notices} PROPERTIES
+            MACOSX_PACKAGE_LOCATION "Resources/licenses/SuperLU-4.1")
+        target_sources(OpenToonz PRIVATE ${_superlu_notices})
+        unset(_superlu_notices)
+    endif()
     add_dependencies(OpenToonz tnzcore tnzbase toonzlib colorfx tnzext image sound toonzqt tnztools tnzstdfx tfarm)
     #add_definitions(
     #    -DTNZBASE_EXPORTS

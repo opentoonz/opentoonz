@@ -78,6 +78,18 @@ use the legacy Intel-only static archive. Accelerate supplies the BLAS
 routines. No additional library download is required. Use a fresh build
 directory when changing architectures or switching from a previous build.
 
+The bundled target excludes the unused MC64 routines and the driver that
+depends on them. The app bundle includes the SuperLU, COLAMD 2.3 and Xerox
+notices under `Contents/Resources/licenses/SuperLU-4.1`.
+
+To opt in to system SuperLU, configure with `-DWITH_SYSTEM_SUPERLU=ON` and
+provide the installation's exported CMake package, for example
+`-Dsuperlu_DIR="$(brew --prefix superlu)/lib/cmake/superlu"`. The package
+must provide SuperLU 5 through 7 with 32-bit indices and a library linkable
+for the requested architecture. Tentoonz checks the `GlobalLU_t` form of
+`dgstrf` at configuration time. Any distribution of a system-linked build
+needs the notices and runtime dependencies of the selected installation.
+
 For the Ninja configuration used by macOS CI, build and run the independent
 solver smoke test before building the full application:
 
