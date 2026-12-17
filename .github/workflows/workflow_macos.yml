@@ -114,10 +114,14 @@ jobs:
             -DWITH_SYSTEM_SUPERLU=OFF \
             -DCMAKE_OSX_ARCHITECTURES="$(uname -m)"
           ninja superlu_smoke
+          lipo -info superlu/libtentoonz_superlu.a
           lipo -verify_arch "$(uname -m)" superlu/libtentoonz_superlu.a
+          lipo -info superlu/superlu_smoke
           lipo -verify_arch "$(uname -m)" superlu/superlu_smoke
+          otool -L superlu/superlu_smoke
           ./superlu/superlu_smoke
           ninja -j $(sysctl -n hw.ncpu)
+          lipo -info tnzext/libtnzext.dylib
           lipo -verify_arch "$(uname -m)" tnzext/libtnzext.dylib
       - name: Introduce Libraries and Stuff
         run: |
@@ -211,6 +215,15 @@ jobs:
             sleep 5
           done
           echo "DMG created successfully."
+      - name: Verify packaged SuperLU notice
+        run: |
+          dmg=toonz/build/toonz/OpenToonz.dmg
+          hdiutil verify "$dmg"
+          mountpoint=$(mktemp -d "$RUNNER_TEMP/tentoonz-dmg.XXXXXX")
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mountpoint"
+          trap 'hdiutil detach "$mountpoint"' EXIT
+          cmp thirdparty/superlu/SuperLU_4.1/README \
+            "$mountpoint/OpenToonz.app/Contents/Resources/licenses/SuperLU-4.1.txt"
       - uses: actions/upload-artifact@v6
         with:
           name: Opentoonz-${{ runner.os }}-${{ github.sha }}
