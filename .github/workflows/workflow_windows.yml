@@ -5,6 +5,7 @@ concurrency:
   cancel-in-progress: ${{ github.head_ref != '' }}
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - master  # Specify branches where the workflow should run
