@@ -43,6 +43,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Test macOS runtime relocation
+        run: node ci/macos/bundle-linkage.test.cjs
+
       - name: Install libraries
         id: libraries
         timeout-minutes: 25
@@ -80,7 +83,7 @@ jobs:
             echo "$pkg took $((SECONDS - start))s"
           done
 
-          brew linkage --test qt@5 opencv@4 openexr openjph libmypaint
+          brew linkage --test qt@5 opencv@4 openexr openjph libmypaint openblas
 
           # An unavailable compiler cache must not prevent a normal build.
           if command -v ccache >/dev/null || install_package ccache; then
@@ -169,9 +172,16 @@ jobs:
           node ci/macos/bundle-linkage.cjs relocate \
             toonz/build/toonz/OpenToonz.app "$(uname -m)" "$(brew --prefix)"
       - name: Create and verify the macOS disk image
+        id: package
         timeout-minutes: 25
-        run: bash ci/macos/package-dmg.sh
+        run: |
+          bash ci/macos/package-dmg.sh
+          if [[ -f toonz/build/toonz/OpenToonz.app/Contents/Resources/licenses/Homebrew-GCC/inventory.json ]]; then
+            echo "contains_gcc_runtime=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Verified DMG retained on the runner pending GCC corresponding-source and redistribution review"
+          fi
       - uses: actions/upload-artifact@v6
+        if: success() && steps.package.outputs.contains_gcc_runtime != 'true'
         with:
           name: Opentoonz-${{ runner.os }}-${{ github.sha }}
           path: toonz/build/toonz/OpenToonz.dmg

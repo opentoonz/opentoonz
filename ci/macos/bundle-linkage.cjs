@@ -1,4 +1,5 @@
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -12,6 +13,8 @@ const macos = path.join(contents, 'MacOS');
 const main = path.join(macos, 'OpenToonz');
 const brew = prefix && fs.realpathSync(prefix);
 const inspectCache = new Map();
+const gccNoticeDir = path.join(contents, 'Resources', 'licenses', 'Homebrew-GCC');
+const gccRuntimeName = /^lib(?:atomic|emutls_w|gcc_s|gcc_ext|gfortran|gomp|itm|quadmath|ssp|stdc\+\+)(?:\.\d+)*\.dylib$/;
 const loadCommands = new Set([
   'LC_LOAD_DYLIB', 'LC_LOAD_WEAK_DYLIB', 'LC_REEXPORT_DYLIB',
   'LC_LOAD_UPWARD_DYLIB', 'LC_LAZY_LOAD_DYLIB',
@@ -33,6 +36,11 @@ function isSystem(file) {
   return ['/usr/lib', '/System/Library'].some(root => path.normalize(file).startsWith(root + '/'));
 }
 
+function machVersion(block, field) {
+  const version = new RegExp(`^\\s*${field} version (\\d+)\\.(\\d+)\\.(\\d+)$`, 'm').exec(block);
+  return version && (Number(version[1]) * 65536 + Number(version[2]) * 256 + Number(version[3]));
+}
+
 function inspect(file) {
   if (!inspectCache.has(file)) {
     const info = { loads: new Map(), rpaths: new Set() };
@@ -41,8 +49,13 @@ function inspect(file) {
     for (const block of output.split(/^Load command \d+$/m).slice(1)) {
       const cmd = /^\s*cmd (\S+)$/m.exec(block)?.[1];
       const name = /^\s*(?:name|path) (.+) \(offset \d+\)$/m.exec(block)?.[1];
-      if (loadCommands.has(cmd)) info.loads.set(name, cmd);
-      if (cmd === 'LC_ID_DYLIB') info.id = name;
+      if (loadCommands.has(cmd)) {
+        info.loads.set(name, { command: cmd, compatibility: machVersion(block, 'compatibility') });
+      }
+      if (cmd === 'LC_ID_DYLIB') {
+        info.id = name;
+        info.current = machVersion(block, 'current');
+      }
       if (cmd === 'LC_RPATH') info.rpaths.add(name);
       if (cmd === 'LC_UUID') info.uuid = /^\s*uuid (\S+)$/m.exec(block)?.[1];
       if (cmd === 'LC_MAIN') info.executable = true;
@@ -88,17 +101,89 @@ function expand(ref, loader, executable) {
   return path.isAbsolute(ref) ? ref : undefined;
 }
 
-function resolveSource(ref, loader, executable, runpaths) {
+function resolveSource(ref, loader, executable, runpaths, gccOrigin) {
   if (!ref.startsWith('@rpath/')) {
     const candidate = expand(ref, loader, executable);
     return candidate && realFile(candidate);
   }
   const suffix = ref.slice('@rpath/'.length);
+  // Qt deployment can copy libgfortran without its original loader directory.
+  // Resolve GCC-to-GCC imports in that same proven keg, even if another keg
+  // supplies a dylib with the same install name elsewhere on the search path.
+  if (gccOrigin && gccRuntimeName.test(suffix)) {
+    const target = realFile(path.join(path.dirname(gccOrigin), suffix));
+    if (target && path.dirname(target) === path.dirname(gccOrigin)) return target;
+    return undefined;
+  }
   // macdeployqt deploys framework-relative names and dylibs into Contents/Frameworks.
   for (const dir of [...runpaths, frameworks]) {
     const candidate = realFile(path.join(dir, suffix));
     if (candidate) return candidate;
   }
+}
+
+function verifyProvider(loader, ref, requirement, target) {
+  const provider = inspect(target);
+  if (!provider.id || provider.current < requirement.compatibility) {
+    throw new Error(`Incompatible Mach-O dependency ${ref} from ${loader}: ${target}`);
+  }
+}
+
+function sha256(file) {
+  return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+
+function gccInventory() {
+  const records = new Map();
+  let keg;
+  let runtimeDir;
+
+  function identify(file, source, info) {
+    const name = path.basename(file);
+    if (!gccRuntimeName.test(name)) return undefined;
+    if (!keg) {
+      keg = fs.realpathSync(path.join(brew, 'opt', 'gcc'));
+      runtimeDir = fs.realpathSync(path.join(keg, 'lib', 'gcc', 'current'));
+      if (!inside(path.join(brew, 'Cellar', 'gcc'), keg) || !inside(keg, runtimeDir)) {
+        throw new Error(`Invalid Homebrew GCC runtime directory: ${runtimeDir}`);
+      }
+    }
+    const original = realFile(path.join(runtimeDir, name));
+    if (!original || path.dirname(original) !== runtimeDir || !info.uuid ||
+        info.uuid !== inspect(original).uuid || path.basename(inspect(original).id || '') !== name) {
+      throw new Error(`Cannot match ${source} to ${name} in Homebrew GCC keg ${keg}`);
+    }
+    if (!records.has(file)) {
+      records.set(file, { file: path.relative(contents, file), source: original,
+        uuid: info.uuid, sha256: sha256(original), originalRunpaths: [...inspect(original).rpaths] });
+      console.log(`Matched GCC runtime ${file} to ${original} (${info.uuid})`);
+    }
+    return original;
+  }
+
+  function write() {
+    if (!records.size) return;
+    const licenses = ['COPYING3', 'COPYING.RUNTIME'];
+    if ([...records.keys()].some(file => path.basename(file).startsWith('libquadmath.'))) {
+      licenses.push('COPYING.LIB');
+    }
+    fs.mkdirSync(gccNoticeDir, { recursive: true });
+    const notices = Object.fromEntries(licenses.map(name => {
+      // Homebrew retains COPYING.RUNTIME and COPYING.LIB, but can omit COPYING3.
+      const source = name === 'COPYING3' ? path.join(__dirname, 'GCC-COPYING3') : path.join(keg, name);
+      fs.copyFileSync(source, path.join(gccNoticeDir, name), fs.constants.COPYFILE_EXCL);
+      return [name, sha256(source)];
+    }));
+    const receipt = JSON.parse(fs.readFileSync(path.join(keg, 'INSTALL_RECEIPT.json'), 'utf8'));
+    const inventory = { keg, tap: receipt.source?.tap, tapCommit: receipt.source?.tap_git_head,
+      gplTextSource: 'https://github.com/gcc-mirror/gcc/blob/releases/gcc-16.2.0/COPYING3',
+      pouredFromBottle: receipt.poured_from_bottle, notices, libraries: [...records.values()] };
+    console.log(`GCC runtime inventory: ${JSON.stringify(inventory)}`);
+    fs.writeFileSync(path.join(gccNoticeDir, 'inventory.json'), JSON.stringify(inventory, null, 2) + '\n',
+      { flag: 'wx' });
+  }
+
+  return { identify, write };
 }
 
 function addDependency(originals, ref, source, target) {
@@ -123,6 +208,7 @@ function relocate() {
   const originals = new Map([...images(contents)].map(file => [file, file]));
   const resolved = new Map();
   const visited = new Set();
+  const gcc = gccInventory();
 
   function visit(file, executable, inheritedRunpaths) {
     const source = originals.get(file);
@@ -132,13 +218,18 @@ function relocate() {
     const context = JSON.stringify([file, executable, runpaths]);
     if (visited.has(context)) return;
     visited.add(context);
+    const gccOrigin = gcc.identify(file, source, info);
     if (!resolved.has(file)) resolved.set(file, new Map());
     const dependencies = resolved.get(file);
-    for (const ref of info.loads.keys()) {
+    for (const [ref, requirement] of info.loads) {
       if (isSystem(ref)) continue;
-      const target = resolveSource(ref, source, executable, runpaths);
+      const target = resolveSource(ref, source, executable, runpaths, gccOrigin);
       if (!target) throw new Error(`Missing dependency ${ref} from ${source}`);
+      verifyProvider(source, ref, requirement, target);
       const dest = addDependency(originals, ref, source, target);
+      if (gccRuntimeName.test(path.basename(dest)) && !dependencies.has(ref)) {
+        console.log(`GCC dependency: ${path.relative(contents, file)} -> ${ref} -> ${target}`);
+      }
       if (dependencies.has(ref) && dependencies.get(ref) !== dest) {
         throw new Error(`Dependency ${ref} from ${source} resolves differently across launch contexts`);
       }
@@ -158,6 +249,7 @@ function relocate() {
     if (!info.executable && (!info.id || !resolved.has(file))) visit(file, main, mainRunpaths);
   }
 
+  gcc.write();
   // Plan the entire closure before changing any install names.
   for (const [file, source] of originals) {
     const info = inspect(source);
@@ -198,17 +290,18 @@ function verify() {
       throw new Error(`Nonportable install ID or runpaths in ${file}: ${id || ''} ${[...rpaths]}`);
     }
     console.log(`${arch} ${path.relative(contents, file)}`);
-    for (const [ref, command] of loads) {
+    for (const [ref, requirement] of loads) {
       console.log(`  ${ref}`);
       if (isSystem(ref)) {
-        const required = command !== 'LC_LOAD_WEAK_DYLIB';
+        const required = requirement.command !== 'LC_LOAD_WEAK_DYLIB';
         system.set(ref, system.get(ref) || required);
         continue;
       }
       const target = ref.startsWith('@loader_path/') && realFile(expand(ref, file, main));
-      if (!files.has(target) || !inspect(target).id) {
+      if (!files.has(target)) {
         throw new Error(`Missing or external runtime dependency ${ref} from ${file}`);
       }
+      verifyProvider(file, ref, requirement, target);
     }
   }
   // Modern macOS exposes many system images only through the dyld shared cache.
@@ -230,6 +323,23 @@ for entry in sys.argv[1:]:
 sys.exit(bool(missing))
 `;
   run('/usr/bin/python3', ['-c', checkSystem, ...[...system].map(([ref, required]) => `${required}:${ref}`)]);
+  const gccFiles = [...files].filter(file => gccRuntimeName.test(path.basename(file)));
+  if (gccFiles.length) {
+    const { libraries, notices } = JSON.parse(fs.readFileSync(path.join(gccNoticeDir, 'inventory.json')));
+    const licenseNames = ['COPYING3', 'COPYING.RUNTIME'];
+    if (gccFiles.some(file => path.basename(file).startsWith('libquadmath.'))) licenseNames.push('COPYING.LIB');
+    for (const name of licenseNames) {
+      if (sha256(path.join(gccNoticeDir, name)) !== notices[name]) {
+        throw new Error(`Missing or altered GCC license notice: ${name}`);
+      }
+    }
+    const listed = new Map(libraries.map(({ file, uuid }) => [file, uuid]));
+    if (listed.size !== gccFiles.length ||
+        gccFiles.some(file => listed.get(path.relative(contents, file)) !== inspect(file).uuid)) {
+      throw new Error('Mounted GCC runtime libraries do not match the dependency inventory');
+    }
+    console.log(`Verified the GCC runtime inventory for ${gccFiles.length} libraries and ${licenseNames.length} license texts`);
+  }
   console.log(`Verified ${files.size} Mach-O files and their runtime dependencies`);
 }
 
