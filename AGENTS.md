@@ -98,9 +98,38 @@ Gates apply proportionately to the risk and scope of a task.
 - Use a descriptive branch from a verified base for each independent task. Do not commit directly to the protected/default branch unless specifically authorized.
 - Before staging or committing, inspect the complete diff and changed files. Do not stage unrelated changes, generated build outputs, temporary files, secrets, local settings or binaries unless explicitly required and reviewed.
 - Use clear commit messages, preserve attribution, and confirm the exact public Git author and committer identities authorized for Tentoonz before committing. A standing approval must be recorded and match exactly; otherwise obtain owner approval. Do not assume identity approval for another project applies here. Do not invent email addresses.
+- Standing owner approval for Tentoonz (2026-12-17): both Git author and Git committer must be exactly `Wood0 <285754136+rtravel604-art@users.noreply.github.com>`. Verify the identity before committing and confirm the recorded identity afterward. Changed or mismatched identities require explicit owner approval.
 - Commit, push, open a PR, merge, tag and release are separate actions. A request to create a PR authorizes the scoped branch changes, commit and push needed to open it using the authorized identity, not merge or release.
 - Do not force-push, rewrite history, delete branches, reset unrelated work, change repository settings, close issues, or bypass branch protection without explicit authorization.
-- PRs must describe purpose, changes, scope, compatibility impacts, dependencies/provenance, test evidence, known limitations, review status, and follow-up items. Keep upstream PRs to one human-reviewable topic. Link relevant issues and avoid closing them prematurely.
+- All PR descriptions and other change descriptions MUST use the standard format below. Keep upstream PRs to one human-reviewable topic, link relevant issues, and avoid closing them prematurely.
+
+### Mandatory change-description format
+
+Begin with one sentence explaining the user benefit or outcome. Use the following four headings in this exact order:
+
+```markdown
+[One sentence describing what the user gains or what the change achieves.]
+
+**What the user saw:**
+
+[Previous behaviour, problem, or missing capability.]
+
+**Cause:**
+
+[Technical or procedural reason. If not established, say so.]
+
+**What changed:**
+
+- [Specific changes, scope and relevant compatibility, licensing or provenance impact.]
+
+**Verification:**
+
+- [Actual checks, test names, environment, results and counts where applicable.]
+- [Checks failed, skipped or not run, with reasons.]
+- [Known limitations, outstanding approval or review gates, and accessibility evidence where applicable.]
+```
+
+Use `Fixes #N` only for a complete issue fix; otherwise use `Part of #N` and describe what remains. Place issue references after the opening sentence when applicable. For UI changes, include keyboard, accessibility and native verification under **Verification:**. Include security, licensing, provenance, AI assistance and independent-review evidence where relevant without changing the four-heading format. For documentation or infrastructure, describe the previous state rather than inventing a user-facing defect. Do not fabricate a cause, test result, approval or benefit. Omit irrelevant bullet items, but retain all four headings.
 
 ## 10. Release artifact integrity and distribution
 
