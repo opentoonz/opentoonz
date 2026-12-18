@@ -151,7 +151,10 @@ jobs:
               [[ -e "Frameworks/$name" || -e "Frameworks/${ref#@rpath/}" ]] && continue
               src=$ref
               if [[ $ref == @rpath/* ]]; then
-                for candidate in "$PREFIX/lib/$name" "$PREFIX"/opt/*/lib/"$name"; do
+                # Homebrew keeps GCC runtime dylibs below lib/gcc/current or a version directory.
+                for candidate in "$PREFIX/lib/$name" "$PREFIX"/opt/*/lib/"$name" \
+                                 "$PREFIX/opt/gcc/lib/gcc/current/$name" \
+                                 "$PREFIX"/opt/gcc*/lib/gcc/*/"$name"; do
                   if [[ -f "$candidate" ]]; then
                     src=$candidate
                     break
