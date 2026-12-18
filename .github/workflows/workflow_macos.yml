@@ -156,7 +156,7 @@ jobs:
         timeout-minutes: 15
         run: |
           cd toonz/build/toonz
-          cp -pr ../../../stuff OpenToonz.app/portablestuff
+          ditto ../../../stuff OpenToonz.app/Contents/Resources/stuff
           cp ../../../LICENSE.txt OpenToonz.app/Contents/Resources/licenses/OpenToonz-LICENSE.txt
           # Preserve the native inputs to the version/UUID comparison before Qt edits them.
           opencv_gapi="$(brew --prefix opencv@4)/lib/libopencv_gapi.dylib"

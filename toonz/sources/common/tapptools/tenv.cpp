@@ -11,6 +11,9 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStringList>
+#ifdef MACOSX
+#include <QTemporaryDir>
+#endif
 
 #include <iostream>
 
@@ -44,6 +47,19 @@ const std::map<std::string, std::string> systemPathMap{
     {"FXPRESETS", "fxs"},   {"PROFILES", "profiles"},
     {"CONFIG", "config"},   {"PROJECTS", "projects"}};
 
+#ifdef MACOSX
+const QString legacyMacStuff =
+    QStringLiteral("/Applications/OpenToonz/OpenToonz_stuff");
+
+QString macBundleResources() {
+  if (!QCoreApplication::instance()) return {};
+  QDir dir(QCoreApplication::applicationDirPath());
+  if (dir.dirName() != "MacOS" || !dir.cdUp() || dir.dirName() != "Contents")
+    return {};
+  return dir.filePath("Resources");
+}
+#endif
+
 class EnvGlobals {  // singleton
 
   ToonzVersion m_version;
@@ -59,6 +75,9 @@ class EnvGlobals {  // singleton
   TFilePath *m_stuffDir;
   TFilePath *m_dllRelativeDir;
   bool m_isPortable = false;
+#ifdef MACOSX
+  bool m_usingMacUserStuff = false;
+#endif
 
   // path values specified with command line arguments
   std::map<std::string, std::string> m_argPathValues;
@@ -82,6 +101,8 @@ public:
   // reads it, instead of duplicating the per-platform layout.
   QString getSystemVarFile() {
 #ifdef MACOSX
+    const QString resources = macBundleResources();
+    if (!resources.isEmpty()) return resources + "/SystemVar.ini";
     return QString::fromStdString(getApplicationFileName()) + QString(".app") +
            QString("/Contents/Resources/SystemVar.ini");
 #elif defined(HAIKU)
@@ -122,6 +143,16 @@ public:
     return TSystem::getSystemValue(getSystemVarPath(varName)).toStdString();
 #else
     TFilePath systemVarPath = getSystemVarPath(varName);
+#ifdef MACOSX
+    if (m_usingMacUserStuff) {
+      const QString configured = systemVarPath.getQString();
+      if (configured == legacyMacStuff ||
+          configured.startsWith(legacyMacStuff + "/"))
+        return (m_stuffDir->getQString() +
+                configured.mid(legacyMacStuff.size()))
+            .toStdString();
+    }
+#endif
     if (systemVarPath.isEmpty()) {
       std::cout << "varName:" << varName << " TOONZROOT not set..."
                 << std::endl;
@@ -168,6 +199,16 @@ public:
     delete m_stuffDir;
     m_stuffDir = new TFilePath(stuffDir);
   }
+
+#ifdef MACOSX
+  bool hasStuffDirOverride() const { return m_stuffDir != nullptr; }
+
+  void setMacUserStuffDir(const TFilePath &stuffDir) {
+    setStuffDir(stuffDir);
+    m_usingMacUserStuff = true;
+    updateEnvFile();
+  }
+#endif
 
   void updateEnvFile() {
     TFilePath profilesDir =
@@ -678,14 +719,16 @@ TFilePath TEnv::getConfigDir() {
   return configDir;
 }
 
-#if !defined(_WIN32) && !defined(MACOSX)
+#ifndef _WIN32
 namespace {
 
 // TSystem::copyDir() ignores mkdir/copy failures, so recurse and report here.
 bool copyDirOrFail(const QString &dst, const QString &src) {
-  if (!QDir().mkpath(dst)) return false;
+  const QDir source(src);
+  if (!source.exists() || !source.isReadable() || !QDir().mkpath(dst))
+    return false;
 
-  const QFileInfoList entries = QDir(src).entryInfoList(
+  const QFileInfoList entries = source.entryInfoList(
       QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
   for (const QFileInfo &fi : entries) {
     const QString target = dst + "/" + fi.fileName();
@@ -699,6 +742,27 @@ bool copyDirOrFail(const QString &dst, const QString &src) {
   return true;
 }
 
+#ifdef MACOSX
+bool seedMacStuffTree(const QString &source, const QString &target) {
+  const QFileInfo existing(target);
+  if (existing.exists()) return existing.isDir();
+
+  const QString parent = existing.absolutePath();
+  if (!QDir().mkpath(parent)) return false;
+  QTemporaryDir staging(parent + "/.stuff-XXXXXX");
+  if (!staging.isValid()) return false;
+  if (!copyDirOrFail(staging.path(), source) ||
+      !QFileInfo(staging.filePath("profiles")).isDir() ||
+      !QFileInfo(staging.filePath("config")).isDir() ||
+      !QDir().mkpath(staging.filePath("projects/library")) ||
+      !QDir().mkpath(staging.filePath("projects/fxs")))
+    return false;
+
+  // Concurrent first launches use distinct temp trees. A completed winner
+  // leaves the other process's staging directory available for cleanup.
+  return QDir().rename(staging.path(), target) || QFileInfo(target).isDir();
+}
+#else
 // installed layout: <prefix>/bin/<exe>, <prefix>/share/opentoonz/stuff
 TFilePath getInstalledStuffDir() {
   TFilePath exeDir(QCoreApplication::applicationDirPath().toStdWString());
@@ -747,12 +811,36 @@ void writeRootVar(EnvGlobals *eg, const TFilePath &userStuffDir) {
                     userStuffDir.getQString());
   settings.sync();
 }
+#endif
 
 }  // namespace
 #endif
 
 void TEnv::initUserStuffDir() {
-#if !defined(_WIN32) && !defined(MACOSX)
+#ifdef MACOSX
+  EnvGlobals *eg = EnvGlobals::instance();
+  if (eg->getIsPortable() || eg->hasStuffDirOverride()) return;
+
+  const TFilePath configuredRoot = eg->getRootVarPath();
+  if (!configuredRoot.isEmpty() &&
+      (configuredRoot != TFilePath(legacyMacStuff.toStdWString()) ||
+       TFileStatus(configuredRoot).isDirectory()))
+    return;
+
+  const QString resources = macBundleResources();
+  if (resources.isEmpty()) return;
+  const QString source = resources + "/stuff";
+  if (!QFileInfo(source).isDir()) return;
+
+  const QString userStuffDir =
+      QDir::homePath() + "/Library/Application Support/OpenToonz/stuff";
+  if (!seedMacStuffTree(source, userStuffDir)) {
+    std::cerr << "Failed to initialize " << userStuffDir.toStdString()
+              << " from " << source.toStdString() << std::endl;
+    return;
+  }
+  eg->setMacUserStuffDir(TFilePath(userStuffDir.toStdWString()));
+#elif !defined(_WIN32)
   EnvGlobals *eg = EnvGlobals::instance();
 
   // portable builds carry their own stuff; nothing to seed

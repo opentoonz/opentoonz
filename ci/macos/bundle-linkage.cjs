@@ -513,7 +513,8 @@ function relocate() {
       fs.chmodSync(file, mode | 0o200);
       run('install_name_tool', [...changes, file]);
       // Install-name edits invalidate the existing signatures, including ARM64 ad hoc ones.
-      run('codesign', ['--force', '--sign', '-', file]);
+      // Sign the main executable as part of the final app resource seal.
+      if (file !== main) run('codesign', ['--force', '--sign', '-', file]);
       fs.chmodSync(file, mode);
     }
   }

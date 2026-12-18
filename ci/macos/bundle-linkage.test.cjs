@@ -207,6 +207,16 @@ function recover(fixture, runTools = [], aliases = new Map()) {
 }
 
 const tests = [
+  ['main executable is signed with the app seal after install-name edits', () => {
+    const images = opencvFixture();
+    images.get(main).rpaths.push('@loader_path');
+    const tools = [];
+    execute('relocate', images, tools);
+    assert(tools.some(([cmd, ...args]) => cmd === 'install_name_tool' && args.at(-1) === main));
+    const signed = tools.filter(([cmd]) => cmd === 'codesign').map(args => args.at(-1));
+    assert.equal(signed.includes(main), false);
+    assert.equal(signed.at(-1), app);
+  }],
   ...['37.0.0', '36.2.0'].map(version => [`Protobuf ${version} closes same-keg and declared cross-keg imports`, () => {
     const f = protobufFixture(version);
     recover(f);
