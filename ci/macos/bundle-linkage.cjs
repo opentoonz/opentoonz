@@ -14,6 +14,7 @@ const main = path.join(macos, 'OpenToonz');
 const brew = prefix && fs.realpathSync(prefix);
 const inspectCache = new Map();
 const gccNoticeDir = path.join(contents, 'Resources', 'licenses', 'Homebrew-GCC');
+const recoveredInventory = path.join(contents, 'Resources', 'Homebrew-recovered-dependencies.json');
 const gccRuntimeName = /^lib(?:atomic|emutls_w|gcc_s|gcc_ext|gfortran|gomp|itm|quadmath|ssp|stdc\+\+)(?:\.\d+)*\.dylib$/;
 const opencvLibraryName = /^libopencv_[^/]+\.dylib$/;
 const loadCommands = new Set([
@@ -246,6 +247,180 @@ function gccInventory() {
   return { identify, write };
 }
 
+// Recover only missing, simple @rpath dylib imports. Do not search installed
+// libraries by the missing provider's basename across unrelated formulae.
+function homebrewRecovery() {
+  let activeKegs;
+  const origins = new Map();
+  const records = new Map();
+
+  function kegs() {
+    if (!activeKegs) {
+      const cellar = path.join(brew, 'Cellar');
+      const opt = path.join(brew, 'opt');
+      activeKegs = new Set();
+      for (const entry of fs.readdirSync(opt, { withFileTypes: true })) {
+        const link = path.join(opt, entry.name);
+        if (!fs.statSync(link, { throwIfNoEntry: false })?.isDirectory()) continue;
+        const root = fs.realpathSync(link);
+        // Accept only the active formula/version directories, never arbitrary
+        // prefix directories, inactive kegs, or opt links outside the Cellar.
+        if (inside(cellar, root) && path.relative(cellar, root).split(path.sep).length === 2) {
+          activeKegs.add(root);
+        }
+      }
+    }
+    return activeKegs;
+  }
+
+  function activeKeg(file) {
+    return [...kegs()].find(root => inside(path.join(root, 'lib'), file));
+  }
+
+  function findOrigin(source, info) {
+    if (origins.has(source)) return origins.get(source);
+    const name = path.basename(source);
+    // The source of a planned copy is already the original canonical file.
+    // A Qt-deployed image has to be identified from an active installed keg.
+    if (!inside(contents, source)) {
+      const keg = activeKeg(source);
+      if (!keg) return undefined;
+      if (!info.uuid || !info.id || info.compatibility == null || info.current == null) {
+        throw new Error(`Cannot prove Homebrew recovery origin for ${source}`);
+      }
+      return { file: source, info, keg };
+    }
+    if (!inside(frameworks, source) || !info.id || !info.uuid ||
+        info.compatibility == null || info.current == null || path.basename(info.id) !== name) {
+      throw new Error(`Cannot prove Homebrew recovery origin for ${source}`);
+    }
+    const matches = [];
+    for (const keg of kegs()) {
+      const file = realFile(path.join(keg, 'lib', name));
+      if (!file || !inside(path.join(keg, 'lib'), file)) continue;
+      const original = inspect(file);
+      if (original.uuid === info.uuid && original.id && path.basename(original.id) === name &&
+          original.compatibility === info.compatibility && original.current === info.current) {
+        matches.push({ file, info: original, keg });
+      }
+    }
+    if (matches.length !== 1) {
+      throw new Error(`${matches.length ? 'Ambiguous' : 'Cannot prove'} Homebrew recovery origin for ${source}`);
+    }
+    const [match] = matches;
+    console.log(`Matched Homebrew recovery origin: ${JSON.stringify({
+      deployed: source, deployedID: info.id, original: match.file, originalID: match.info.id,
+      arch, uuid: info.uuid, compatibility: displayVersion(info.compatibility),
+      current: displayVersion(info.current), originalRunpaths: [...match.info.rpaths],
+    })}`);
+    origins.set(source, match);
+    return match;
+  }
+
+  function resolve(ref, source, info, requirement) {
+    if (!/^@rpath\/[A-Za-z0-9_.+-]+\.dylib$/.test(ref) ||
+        !source.endsWith('.dylib') || gccRuntimeName.test(path.basename(source)) ||
+        gccRuntimeName.test(path.basename(ref))) return undefined;
+    const origin = findOrigin(source, info);
+    if (!origin) return undefined;
+    const originalRequirement = origin.info.loads.get(ref);
+    if (!originalRequirement || originalRequirement.command !== requirement.command ||
+        originalRequirement.compatibility !== requirement.compatibility ||
+        originalRequirement.current !== requirement.current ||
+        requirement.compatibility == null || requirement.current == null) {
+      throw new Error(`Original Homebrew import does not match ${ref} from ${source}`);
+    }
+
+    // Permit the proven origin's own directory (a same-keg sibling) and the
+    // original explicit absolute/loader-relative rpaths. Do not guess an
+    // original executable path or search unrelated active kegs for a provider.
+    const dirs = new Set([path.dirname(origin.file)]);
+    for (const rpath of origin.info.rpaths) {
+      if (path.isAbsolute(rpath) || rpath === '@loader_path' || rpath.startsWith('@loader_path/')) {
+        dirs.add(expand(rpath, origin.file, main));
+      }
+    }
+    const name = path.basename(ref);
+    const candidates = new Map();
+    for (const dir of dirs) {
+      const target = realFile(path.join(dir, name));
+      if (!target) continue;
+      const keg = activeKeg(target);
+      if (!keg || (dir === path.dirname(origin.file) && keg !== origin.keg)) {
+        throw new Error(`Homebrew recovery provider outside active keg: ${target} for ${ref}`);
+      }
+      candidates.set(target, keg);
+    }
+    if (!candidates.size) {
+      console.log(`No Homebrew recovery provider for ${ref} from ${origin.file}; searched ${JSON.stringify([...dirs])}`);
+      return undefined;
+    }
+    if (candidates.size !== 1) {
+      throw new Error(`Ambiguous Homebrew recovery provider for ${ref} from ${source}`);
+    }
+    const [[target, targetKeg]] = candidates;
+    verifyProvider(source, ref, requirement, target);
+    const provider = inspect(target);
+    // An inferred provider is not a general ABI upgrade mechanism. Its ID,
+    // UUID and both linked version fields must be established exactly.
+    if (!provider.uuid || path.basename(provider.id) !== name ||
+        provider.compatibility !== requirement.compatibility || provider.current !== requirement.current) {
+      throw new Error(`Homebrew recovery provider identity mismatch: ${target} for ${ref}`);
+    }
+    return { target, targetKeg, origin, provider };
+  }
+
+  function record(file, ref, requirement, dest, recovered) {
+    const { origin, target, targetKeg, provider } = recovered;
+    const key = JSON.stringify([file, ref]);
+    if (records.has(key)) return;
+    const receipt = JSON.parse(fs.readFileSync(path.join(targetKeg, 'INSTALL_RECEIPT.json'), 'utf8'));
+    const entry = {
+      consumer: path.relative(contents, file), consumerUUID: origin.info.uuid,
+      originalConsumer: origin.file, originalRunpaths: [...origin.info.rpaths],
+      ref, command: requirement.command, compatibility: requirement.compatibility, current: requirement.current,
+      target: path.relative(contents, dest), originalTarget: target, targetKeg,
+      targetUUID: provider.uuid, targetSHA256: sha256(target),
+      targetInstallID: provider.id, tap: receipt.source?.tap,
+      tapCommit: receipt.source?.tap_git_head, pouredFromBottle: receipt.poured_from_bottle,
+    };
+    records.set(key, entry);
+    console.log(`Recovered Homebrew dependency: ${JSON.stringify(entry)}`);
+  }
+
+  function write() {
+    if (!records.size) return;
+    fs.mkdirSync(path.dirname(recoveredInventory), { recursive: true });
+    fs.writeFileSync(recoveredInventory, JSON.stringify([...records.values()], null, 2) + '\n', { flag: 'wx' });
+  }
+  return { resolve, record, write };
+}
+
+function verifyRecovered(files) {
+  if (!realFile(recoveredInventory)) return;
+  const records = JSON.parse(fs.readFileSync(recoveredInventory, 'utf8'));
+  if (!Array.isArray(records) || !records.length) {
+    throw new Error('Invalid recovered Homebrew dependency inventory');
+  }
+  for (const record of records) {
+    const consumer = path.resolve(contents, record.consumer);
+    const target = path.resolve(contents, record.target);
+    const consumerInfo = files.has(consumer) && inspect(consumer);
+    const provider = files.has(target) && inspect(target);
+    const relocated = '@loader_path/' + path.relative(path.dirname(consumer), target);
+    const requirement = consumerInfo && consumerInfo.loads.get(relocated);
+    if (!consumerInfo || !provider || !requirement || !record.consumerUUID || !record.targetUUID ||
+        consumerInfo.uuid !== record.consumerUUID || provider.uuid !== record.targetUUID ||
+        !provider.id || path.basename(provider.id) !== path.basename(record.targetInstallID) ||
+        requirement.command !== record.command || requirement.compatibility !== record.compatibility ||
+        requirement.current !== record.current || provider.compatibility !== record.compatibility ||
+        provider.current !== record.current) {
+      throw new Error(`Recovered Homebrew dependency inventory mismatch: ${record.consumer} -> ${record.target}`);
+    }
+  }
+  console.log(`Verified ${records.length} recovered Homebrew dependency edges`);
+}
+
 function addDependency(originals, ref, source, target) {
   if (inside(contents, target)) return target;
   if (!inside(brew, target) || !target.endsWith('.dylib')) {
@@ -270,6 +445,7 @@ function relocate() {
   const resolved = new Map();
   const visited = new Set();
   const gcc = gccInventory();
+  const recovery = homebrewRecovery();
 
   function visit(file, executable, inheritedRunpaths) {
     const source = originals.get(file);
@@ -284,10 +460,13 @@ function relocate() {
     const dependencies = resolved.get(file);
     for (const [ref, requirement] of info.loads) {
       if (isSystem(ref)) continue;
-      const target = resolveSource(ref, source, executable, runpaths, gccOrigin);
+      let target = resolveSource(ref, source, executable, runpaths, gccOrigin);
+      const recovered = !target && recovery.resolve(ref, source, info, requirement);
+      if (recovered) target = recovered.target;
       if (!target) throw new Error(`Missing dependency ${ref} from ${source}`);
       verifyProvider(source, ref, requirement, target);
       const dest = addDependency(originals, ref, source, target);
+      if (recovered) recovery.record(file, ref, requirement, dest, recovered);
       if (gccRuntimeName.test(path.basename(dest)) && !dependencies.has(ref)) {
         console.log(`GCC dependency: ${path.relative(contents, file)} -> ${ref} -> ${target}`);
       }
@@ -311,6 +490,7 @@ function relocate() {
   }
 
   gcc.write();
+  recovery.write();
   // Plan the entire closure before changing any install names.
   for (const [file, source] of originals) {
     const info = inspect(source);
@@ -341,6 +521,7 @@ function relocate() {
   // Re-read edited binaries rather than trusting cached pre-relocation metadata.
   inspectCache.clear();
   auditOpenCV(originals.keys(), 'after relocation');
+  verifyRecovered(new Set(originals.keys()));
 }
 
 function verify() {
@@ -404,6 +585,7 @@ sys.exit(bool(missing))
     }
     console.log(`Verified the GCC runtime inventory for ${gccFiles.length} libraries and ${licenseNames.length} license texts`);
   }
+  verifyRecovered(files);
   console.log(`Verified ${files.size} Mach-O files and their runtime dependencies`);
 }
 

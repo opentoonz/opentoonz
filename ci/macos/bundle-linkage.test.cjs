@@ -23,10 +23,20 @@ const fortranName = 'libgfortran.5.dylib';
 const gccName = 'libgcc_s.1.1.dylib';
 const quadmathName = 'libquadmath.0.dylib';
 const notices = bundle + '/Resources/licenses/Homebrew-GCC';
+const recoveryInventory = bundle + '/Resources/Homebrew-recovered-dependencies.json';
 const input = (loads = [], rpaths = [], id) => ({ loads, rpaths, id, arch: 'arm64' });
-function execute(mode, images, runTools = [], documents = new Map()) {
+function execute(mode, images, runTools = [], documents = new Map(),
+    optKegs = new Map([['gcc', keg], ['opencv@4', opencvKeg]]), aliases = new Map()) {
+  function canonical(file) {
+    for (const [name, target] of optKegs) {
+      const opt = '/opt/homebrew/opt/' + name;
+      if (file === opt || file.startsWith(opt + '/')) file = target + file.slice(opt.length);
+    }
+    return aliases.get(file) || file;
+  }
   const fs = {
     readdirSync(dir, opts) {
+      if (dir === '/opt/homebrew/opt') return [...optKegs.keys()].map(name => ({ name }));
       const children = new Map();
       for (const key of images.keys()) if (key.startsWith(dir + '/')) {
         const [name, ...rest] = key.slice(dir.length + 1).split('/');
@@ -36,12 +46,17 @@ function execute(mode, images, runTools = [], documents = new Map()) {
         name, isDirectory: () => isDir, isFile: () => !isDir, isSymbolicLink: () => false,
       }));
     },
-    realpathSync: file => {
-      if (file === '/opt/homebrew/opt/gcc') return keg;
-      if (file === '/opt/homebrew/opt/opencv@4') return opencvKeg;
-      return file;
+    realpathSync: canonical,
+    statSync: file => {
+      const target = canonical(file);
+      if (images.has(target) || documents.has(target)) {
+        return {isFile: () => true, isDirectory: () => false, mode: 0o755};
+      }
+      if ([...images.keys(), ...documents.keys()].some(key => key.startsWith(target + '/'))) {
+        return {isFile: () => false, isDirectory: () => true, mode: 0o755};
+      }
+      return undefined;
     },
-    statSync: file => images.has(file) ? {isFile: () => true, mode: 0o755} : undefined,
     openSync: () => 1, closeSync() {},
     readSync: (_, buffer) => (buffer.write('feedfacf', 'hex'), 4),
     accessSync() {}, chmodSync() {},
@@ -151,7 +166,162 @@ function opencvFixture() {
   ]);
 }
 
+function protobufFixture(version = '37.0.0') {
+  const protobufKeg = '/opt/homebrew/Cellar/protobuf/' + version.split('.').slice(0, 2).join('.');
+  const abseilKeg = '/opt/homebrew/Cellar/abseil/20260817.0';
+  const lib = protobufKeg + '/lib/';
+  const copyDir = bundle + '/Frameworks/';
+  const protobufName = 'libprotobuf.' + version + '.dylib';
+  const utf8Name = 'libutf8_validity.' + version + '.dylib';
+  const helperName = 'libprotobuf_helper.' + version + '.dylib';
+  const abslName = 'libabsl_strings.2608.0.0.dylib';
+  const protobuf = { ...input([
+    ['@rpath/' + utf8Name, 'LC_LOAD_DYLIB', version, version],
+    ['@rpath/' + abslName, 'LC_LOAD_DYLIB', '2608.0.0', '2608.0.0'],
+  ], ['@loader_path', '/opt/homebrew/opt/abseil/lib'], '@rpath/' + protobufName),
+    uuid: 'PROTOBUF', compatibility: version, current: version };
+  const utf8 = { ...input([['@rpath/' + helperName, 'LC_LOAD_DYLIB', version, version]], [],
+    '@rpath/' + utf8Name), uuid: 'UTF8', compatibility: version, current: version };
+  const images = new Map([
+    [main, input([['@loader_path/../Frameworks/' + protobufName, 'LC_LOAD_DYLIB', version, version]])],
+    [copyDir + protobufName, { ...structuredClone(protobuf), rpaths: [], id: '@rpath/Frameworks/' + protobufName }],
+    [lib + protobufName, protobuf],
+    [lib + utf8Name, utf8],
+    [lib + helperName, { ...input([[system]], [], '@rpath/' + helperName), uuid: 'HELPER',
+      compatibility: version, current: version }],
+    [abseilKeg + '/lib/' + abslName, { ...input([[system]], [], '@rpath/' + abslName), uuid: 'ABSL',
+      compatibility: '2608.0.0', current: '2608.0.0' }],
+  ]);
+  const receipt = '{"poured_from_bottle":true,"source":{"tap":"homebrew/core"}}';
+  const documents = new Map([
+    [protobufKeg + '/INSTALL_RECEIPT.json', receipt],
+    [abseilKeg + '/INSTALL_RECEIPT.json', receipt],
+  ]);
+  const optKegs = new Map([['protobuf', protobufKeg], ['abseil', abseilKeg]]);
+  return { images, documents, optKegs, protobuf, protobufKeg, abseilKeg, lib, copyDir,
+    protobufName, utf8Name, helperName, abslName };
+}
+
+function recover(fixture, runTools = [], aliases = new Map()) {
+  execute('relocate', fixture.images, runTools, fixture.documents, fixture.optKegs, aliases);
+}
+
 const tests = [
+  ...['37.0.0', '36.2.0'].map(version => [`Protobuf ${version} closes same-keg and declared cross-keg imports`, () => {
+    const f = protobufFixture(version);
+    recover(f);
+    assert.equal(f.images.get(f.copyDir + f.protobufName).loads[0][0], '@loader_path/' + f.utf8Name);
+    assert.equal(f.images.get(f.copyDir + f.protobufName).loads[1][0], '@loader_path/' + f.abslName);
+    assert.equal(f.images.get(f.copyDir + f.utf8Name).loads[0][0], '@loader_path/' + f.helperName);
+    assert.equal(f.images.get(f.copyDir + f.helperName).loads[0][0], system);
+    const records = JSON.parse(f.documents.get(recoveryInventory));
+    assert.equal(records.length, 3);
+    execute('verify', f.images, [], f.documents, f.optKegs);
+  }]),
+  ['unproved Homebrew consumer UUID or versions cannot recover dependencies', () => {
+    for (const [field, value] of [['uuid', 'WRONG'], ['current', '99.0.0'], ['id', '@rpath/Other.dylib']]) {
+      const f = protobufFixture();
+      f.images.get(f.copyDir + f.protobufName)[field] = value;
+      // Keep the entry load valid so the attempted recovery reaches the origin check.
+      const tools = [];
+      assert.throws(() => recover(f, tools), /Homebrew recovery origin/);
+      assert.equal(tools.some(([cmd]) => cmd === 'install_name_tool'), false);
+      assert.equal(f.documents.has(recoveryInventory), false);
+    }
+  }],
+  ['changed original import metadata cannot justify recovery', () => {
+    const f = protobufFixture();
+    f.protobuf.loads[0][3] = '36.0.0';
+    assert.throws(() => recover(f), /Original Homebrew import does not match/);
+  }],
+  ['inactive and unrelated kegs are not searched by missing dependency name', () => {
+    const f = protobufFixture();
+    const utf8 = f.images.get(f.lib + f.utf8Name);
+    f.images.delete(f.lib + f.utf8Name);
+    f.images.set('/opt/homebrew/Cellar/protobuf/older/lib/' + f.utf8Name, utf8);
+    f.images.set(f.abseilKeg + '/lib/' + f.utf8Name, utf8);
+    // Do not declare a runpath to that unrelated keg for this case.
+    f.protobuf.rpaths = ['@loader_path'];
+    assert.throws(() => recover(f), /Missing dependency @rpath\/libutf8_validity/);
+  }],
+  ['ambiguous active Homebrew consumer identity is rejected', () => {
+    const f = protobufFixture();
+    const secondKeg = '/opt/homebrew/Cellar/other/1.0';
+    f.optKegs.set('other', secondKeg);
+    f.images.set(secondKeg + '/lib/' + f.protobufName, structuredClone(f.protobuf));
+    assert.throws(() => recover(f), /Ambiguous Homebrew recovery origin/);
+  }],
+  ['competing declared original runpaths are rejected', () => {
+    const f = protobufFixture();
+    f.images.set(f.abseilKeg + '/lib/' + f.utf8Name, structuredClone(f.images.get(f.lib + f.utf8Name)));
+    assert.throws(() => recover(f), /Ambiguous Homebrew recovery provider/);
+  }],
+  ['recovered provider must have correct identity, architecture and linked versions', () => {
+    for (const [field, value, pattern] of [
+      ['id', '@rpath/Other.dylib', /Homebrew recovery provider identity mismatch/],
+      ['uuid', undefined, /Homebrew recovery provider identity mismatch/],
+      ['arch', 'x86_64', /Wrong architecture/],
+      ['current', '36.0.0', /Incompatible Mach-O dependency/],
+      ['compatibility', '38.0.0', /Homebrew recovery provider identity mismatch/],
+    ]) {
+      const f = protobufFixture();
+      f.images.get(f.lib + f.utf8Name)[field] = value;
+      assert.throws(() => recover(f), pattern);
+    }
+  }],
+  ['escaped provider symlink is rejected even with the expected UUID and versions', () => {
+    const f = protobufFixture();
+    const escaped = '/fixture/untrusted/' + f.utf8Name;
+    f.images.set(escaped, f.images.get(f.lib + f.utf8Name));
+    f.images.delete(f.lib + f.utf8Name);
+    assert.throws(() => recover(f, [], new Map([[f.lib + f.utf8Name, escaped]])), /Homebrew recovery provider outside active keg/);
+  }],
+  ['same-keg lookup cannot cross via a symlink into another active keg', () => {
+    const f = protobufFixture();
+    const other = f.abseilKeg + '/lib/' + f.utf8Name;
+    f.images.set(other, f.images.get(f.lib + f.utf8Name));
+    f.images.delete(f.lib + f.utf8Name);
+    assert.throws(() => recover(f, [], new Map([[f.lib + f.utf8Name, other]])), /Homebrew recovery provider outside active keg/);
+  }],
+  ['inactive matching original cannot authorize a deployed consumer', () => {
+    const f = protobufFixture();
+    const inactive = '/opt/homebrew/Cellar/protobuf/inactive';
+    f.optKegs.set('protobuf', inactive);
+    f.images.set(inactive + '/lib/' + f.protobufName, { ...structuredClone(f.protobuf), uuid: 'DIFFERENT' });
+    assert.throws(() => recover(f), /Cannot prove Homebrew recovery origin/);
+  }],
+  ['recovery cannot replace a different previously planned provider', () => {
+    const f = protobufFixture();
+    const competing = f.abseilKeg + '/lib/' + f.utf8Name;
+    f.images.set(competing, { ...structuredClone(f.images.get(f.lib + f.utf8Name)), uuid: 'DIFFERENT', loads: [[system]] });
+    // Link an earlier consumer to the competing provider. The missing Protobuf
+    // import has no original runpath reaching the competing directory.
+    f.images.get(main).loads.unshift([competing, 'LC_LOAD_DYLIB', '37.0.0', '37.0.0']);
+    f.protobuf.rpaths = ['@loader_path'];
+    assert.throws(() => recover(f), /Dependency collision/);
+  }],
+  ['already complete bundled closure does not invoke Homebrew recovery', () => {
+    const f = protobufFixture();
+    for (const [name, src] of [[f.utf8Name, f.lib + f.utf8Name],
+      [f.helperName, f.lib + f.helperName], [f.abslName, f.abseilKeg + '/lib/' + f.abslName]]) {
+      f.images.set(f.copyDir + name, structuredClone(f.images.get(src)));
+    }
+    f.optKegs.clear();
+    recover(f);
+    assert.equal(f.documents.has(recoveryInventory), false);
+    execute('verify', f.images, [], f.documents, f.optKegs);
+  }],
+  ['mounted recovered dependency inventory rejects changed provider UUID or import', () => {
+    const f = protobufFixture();
+    recover(f);
+    const provider = f.images.get(f.copyDir + f.utf8Name);
+    provider.uuid = 'WRONG';
+    assert.throws(() => execute('verify', f.images, [], f.documents, f.optKegs), /Recovered Homebrew dependency inventory mismatch/);
+    provider.uuid = 'UTF8';
+    f.images.get(f.copyDir + f.protobufName).loads[0][3] = '36.0.0';
+    assert.throws(() => execute('verify', f.images, [], f.documents, f.optKegs), /Recovered Homebrew dependency inventory mismatch/);
+  }],
+
   ['OpenCV ABI and release versions are compared in their own numbering schemes', () => {
     const images = opencvFixture();
     execute('relocate', images);

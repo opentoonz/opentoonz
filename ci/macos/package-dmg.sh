@@ -40,6 +40,12 @@ mounted_app="$mountpoint/OpenToonz.app"
 contents="$mounted_app/Contents"
 test -d "$contents"
 node ci/macos/bundle-linkage.cjs verify "$mounted_app" "$arch"
+# The provenance used to withhold unreviewed recovered runtimes must survive
+# staging and read-only mounting without alteration or disappearance.
+recovered=Contents/Resources/Homebrew-recovered-dependencies.json
+if [[ -e "$app/$recovered" || -e "$mounted_app/$recovered" ]]; then
+  cmp "$app/$recovered" "$mounted_app/$recovered"
+fi
 licenses="$contents/Resources/licenses"
 cmp LICENSE.txt "$licenses/OpenToonz-LICENSE.txt"
 for notice in README NOTICES.txt; do

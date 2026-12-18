@@ -197,8 +197,12 @@ jobs:
             echo "contains_gcc_runtime=true" >> "$GITHUB_OUTPUT"
             echo "::notice::Verified DMG retained on the runner pending GCC corresponding-source and redistribution review"
           fi
+          if [[ -f toonz/build/toonz/OpenToonz.app/Contents/Resources/Homebrew-recovered-dependencies.json ]]; then
+            echo "contains_recovered_homebrew_runtime=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Verified DMG retained on the runner pending recovered Homebrew runtime licensing review"
+          fi
       - uses: actions/upload-artifact@v6
-        if: success() && steps.package.outputs.contains_gcc_runtime != 'true'
+        if: success() && steps.package.outputs.contains_gcc_runtime != 'true' && steps.package.outputs.contains_recovered_homebrew_runtime != 'true'
         with:
           name: Opentoonz-${{ runner.os }}-${{ github.sha }}
           path: toonz/build/toonz/OpenToonz.dmg
