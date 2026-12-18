@@ -56,7 +56,7 @@ jobs:
             done
           }
 
-          for pkg in automake pkg-config glew lz4 libjpeg libpng lzo boost libusb libmypaint jpeg-turbo ninja opencv@4 openjph openexr qt@5; do
+          for pkg in automake pkg-config glew lz4 libjpeg libpng lzo boost libusb libmypaint jpeg-turbo ninja opencv@4 openjph openexr superlu qt@5; do
             if [[ $pkg == qt@5 ]]; then
               brew list --formula | grep '^qt' | grep -v '@5' | xargs -n1 brew unlink || true
             fi
@@ -104,12 +104,16 @@ jobs:
           rm -rf build
           mkdir -p build
           cd build
+          SUPERLU_LIB="$(brew --prefix superlu)/lib/libsuperlu.dylib"
+          lipo "$SUPERLU_LIB" -verify_arch "$(uname -m)"
           cmake ../sources -G Ninja \
             -DCMAKE_CXX_COMPILER_LAUNCHER="${{ steps.libraries.outputs.launcher }}" \
             -DQT_PATH=$QT_PREFIX/lib \
             -DQt5_DIR=$QT_PREFIX/lib/cmake/Qt5 \
             -DCMAKE_PREFIX_PATH="$QT_PREFIX/lib/cmake/Qt5;$(brew --prefix)" \
             -DOpenCV_DIR=$(brew --prefix opencv@4)/lib/cmake/opencv4 \
+            -DWITH_SYSTEM_SUPERLU=ON \
+            -DSUPERLU_LIBRARY="$SUPERLU_LIB" \
             -DWITH_TRANSLATION=OFF
           ninja -j $(sysctl -n hw.ncpu)
       - name: Introduce Libraries and Stuff
