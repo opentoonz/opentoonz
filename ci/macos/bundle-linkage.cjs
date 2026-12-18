@@ -15,6 +15,7 @@ const brew = prefix && fs.realpathSync(prefix);
 const inspectCache = new Map();
 const gccNoticeDir = path.join(contents, 'Resources', 'licenses', 'Homebrew-GCC');
 const gccRuntimeName = /^lib(?:atomic|emutls_w|gcc_s|gcc_ext|gfortran|gomp|itm|quadmath|ssp|stdc\+\+)(?:\.\d+)*\.dylib$/;
+const opencvLibraryName = /^libopencv_[^/]+\.dylib$/;
 const loadCommands = new Set([
   'LC_LOAD_DYLIB', 'LC_LOAD_WEAK_DYLIB', 'LC_REEXPORT_DYLIB',
   'LC_LOAD_UPWARD_DYLIB', 'LC_LAZY_LOAD_DYLIB',
@@ -36,9 +37,21 @@ function isSystem(file) {
   return ['/usr/lib', '/System/Library'].some(root => path.normalize(file).startsWith(root + '/'));
 }
 
-function machVersion(block, field) {
+function machVersion(block, field, file) {
+  // Apple's otool prints the 0xffffffff Mach-O sentinel as "n/a". Recognize
+  // it without mistaking absent or malformed metadata for a valid version.
+  if (new RegExp(`^\\s*${field} version n/a$`, 'm').test(block)) return null;
   const version = new RegExp(`^\\s*${field} version (\\d+)\\.(\\d+)\\.(\\d+)$`, 'm').exec(block);
-  return version && (Number(version[1]) * 65536 + Number(version[2]) * 256 + Number(version[3]));
+  const parts = version && version.slice(1).map(Number);
+  if (!parts || parts[0] > 65535 || parts[1] > 255 || parts[2] > 255) {
+    throw new Error(`Invalid Mach-O ${field} version in ${file}`);
+  }
+  const packed = parts[0] * 65536 + parts[1] * 256 + parts[2];
+  return packed === 0xffffffff ? null : packed;
+}
+
+function displayVersion(version) {
+  return version == null ? 'n/a' : [version >>> 16, (version >>> 8) & 255, version & 255].join('.');
 }
 
 function inspect(file) {
@@ -50,11 +63,16 @@ function inspect(file) {
       const cmd = /^\s*cmd (\S+)$/m.exec(block)?.[1];
       const name = /^\s*(?:name|path) (.+) \(offset \d+\)$/m.exec(block)?.[1];
       if (loadCommands.has(cmd)) {
-        info.loads.set(name, { command: cmd, compatibility: machVersion(block, 'compatibility') });
+        if (!name) throw new Error(`Missing Mach-O dependency name in ${file}`);
+        info.loads.set(name, { command: cmd,
+          compatibility: machVersion(block, 'compatibility', file),
+          current: machVersion(block, 'current', file) });
       }
       if (cmd === 'LC_ID_DYLIB') {
         info.id = name;
-        info.current = machVersion(block, 'current');
+        if (!name) throw new Error(`Missing Mach-O install ID in ${file}`);
+        info.compatibility = machVersion(block, 'compatibility', file);
+        info.current = machVersion(block, 'current', file);
       }
       if (cmd === 'LC_RPATH') info.rpaths.add(name);
       if (cmd === 'LC_UUID') info.uuid = /^\s*uuid (\S+)$/m.exec(block)?.[1];
@@ -124,8 +142,50 @@ function resolveSource(ref, loader, executable, runpaths, gccOrigin) {
 
 function verifyProvider(loader, ref, requirement, target) {
   const provider = inspect(target);
-  if (!provider.id || provider.current < requirement.compatibility) {
-    throw new Error(`Incompatible Mach-O dependency ${ref} from ${loader}: ${target}`);
+  // ABI compatibility and release versions have independent numbering schemes.
+  // OpenCV, for example, uses 414.0.0 and 4.14.0 respectively. Check each
+  // against its corresponding linked version; do not accept a downgrade.
+  if (!provider.id || [provider.compatibility, provider.current,
+    requirement.compatibility, requirement.current].some(version => version == null) ||
+      provider.compatibility < requirement.compatibility ||
+      provider.current < requirement.current) {
+    throw new Error(`Incompatible Mach-O dependency ${ref} from ${loader}: ${target}; ` +
+      `required ABI ${displayVersion(requirement.compatibility)}, current ${displayVersion(requirement.current)}; ` +
+      (provider.id ? `provider ABI ${displayVersion(provider.compatibility)}, current ${displayVersion(provider.current)}` :
+        'missing LC_ID_DYLIB'));
+  }
+}
+
+function auditOpenCV(files, phase) {
+  const copies = [...files].filter(file => inside(frameworks, file) && opencvLibraryName.test(path.basename(file)));
+  if (!copies.length) return;
+  const keg = fs.realpathSync(path.join(brew, 'opt', 'opencv@4'));
+  if (!inside(path.join(brew, 'Cellar', 'opencv@4'), keg)) {
+    throw new Error(`Invalid Homebrew OpenCV keg: ${keg}`);
+  }
+  for (const copy of copies) {
+    const name = path.basename(copy);
+    const original = realFile(path.join(keg, 'lib', name));
+    if (!original || !inside(path.join(keg, 'lib'), original)) {
+      throw new Error(`Missing original Homebrew OpenCV dependency for ${copy}`);
+    }
+    const sourceInfo = inspect(original);
+    const copyInfo = inspect(copy);
+    const describe = (file, info) => ({ file, arch, id: info.id, uuid: info.uuid,
+      compatibility: info.id ? displayVersion(info.compatibility) : undefined,
+      current: info.id ? displayVersion(info.current) : undefined });
+    console.log(`OpenCV ${phase}: ${JSON.stringify({
+      original: describe(original, sourceInfo), deployed: describe(copy, copyInfo)
+    })}`);
+    // macdeployqt can rewrite the install ID and strip/sign the binary, but
+    // the selected slice's UUID, install-name basename and versions must match.
+    if (!sourceInfo.uuid || sourceInfo.uuid !== copyInfo.uuid ||
+        !sourceInfo.id || !copyInfo.id || sourceInfo.compatibility == null || sourceInfo.current == null ||
+        path.basename(sourceInfo.id) !== name ||
+        path.basename(copyInfo.id) !== name ||
+        sourceInfo.compatibility !== copyInfo.compatibility || sourceInfo.current !== copyInfo.current) {
+      throw new Error(`OpenCV deployment identity mismatch: ${original} versus ${copy}`);
+    }
   }
 }
 
@@ -206,6 +266,7 @@ function addDependency(originals, ref, source, target) {
 
 function relocate() {
   const originals = new Map([...images(contents)].map(file => [file, file]));
+  auditOpenCV(originals.keys(), 'after macdeployqt');
   const resolved = new Map();
   const visited = new Set();
   const gcc = gccInventory();
@@ -277,6 +338,9 @@ function relocate() {
     }
   }
   run('codesign', ['--force', '--sign', '-', app]);
+  // Re-read edited binaries rather than trusting cached pre-relocation metadata.
+  inspectCache.clear();
+  auditOpenCV(originals.keys(), 'after relocation');
 }
 
 function verify() {

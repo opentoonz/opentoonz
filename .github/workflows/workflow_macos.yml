@@ -158,6 +158,19 @@ jobs:
           cd toonz/build/toonz
           cp -pr ../../../stuff OpenToonz.app/portablestuff
           cp ../../../LICENSE.txt OpenToonz.app/Contents/Resources/licenses/OpenToonz-LICENSE.txt
+          # Preserve the native inputs to the version/UUID comparison before Qt edits them.
+          opencv_gapi="$(brew --prefix opencv@4)/lib/libopencv_gapi.dylib"
+          stdfx=OpenToonz.app/Contents/MacOS/libtnzstdfx.dylib
+          arch="$(uname -m)"
+          echo "OpenCV provider and consumer before macdeployqt"
+          lipo -info "$opencv_gapi"
+          lipo "$opencv_gapi" -verify_arch "$arch"
+          otool -arch "$arch" -D "$opencv_gapi"
+          otool -arch "$arch" -L "$opencv_gapi"
+          dwarfdump --uuid "$opencv_gapi"
+          lipo -info "$stdfx"
+          otool -arch "$arch" -L "$stdfx"
+          dwarfdump --uuid "$stdfx"
           "$QT_PREFIX/bin/macdeployqt" OpenToonz.app -verbose=0 -always-overwrite \
             -executable=OpenToonz.app/Contents/MacOS/lzocompress \
             -executable=OpenToonz.app/Contents/MacOS/lzodecompress \
@@ -166,6 +179,10 @@ jobs:
             -executable=OpenToonz.app/Contents/MacOS/tconverter \
             -executable=OpenToonz.app/Contents/MacOS/tfarmcontroller \
             -executable=OpenToonz.app/Contents/MacOS/tfarmserver
+          echo "OpenCV consumer after macdeployqt"
+          lipo "$stdfx" -verify_arch "$arch"
+          otool -arch "$arch" -L "$stdfx"
+          dwarfdump --uuid "$stdfx"
       - name: Relocate macOS runtime dependencies
         timeout-minutes: 15
         run: |
