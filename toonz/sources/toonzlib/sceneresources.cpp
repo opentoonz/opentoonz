@@ -219,7 +219,7 @@ SceneLevel::SceneLevel(ToonzScene *scene, TXshSimpleLevel *sl)
 
 //-----------------------------------------------------------------------------
 
-bool SceneLevel::save() {
+bool SceneLevel::save(bool backUpUnchangedLevels) {
   bool saveSucceeded = true;
   TFilePath fp       = m_oldPath;
   SceneResource::updatePath(fp);
@@ -294,6 +294,12 @@ bool SceneLevel::save() {
             TSystem::touchParentDir(unpaintedPalettePath))
           TSystem::copyFile(unpaintedPalettePath, oldUnpaintedPalettePath);
       }
+    } catch (...) {
+      saveSucceeded = false;
+    }
+  } else if (backUpUnchangedLevels) {
+    try {
+      m_sl->saveMissingBackup(actualFp);
     } catch (...) {
       saveSucceeded = false;
     }
@@ -392,7 +398,7 @@ ScenePalette::ScenePalette(ToonzScene *scene, TXshPaletteLevel *pl)
 
 //-----------------------------------------------------------------------------
 
-bool ScenePalette::save() {
+bool ScenePalette::save(bool) {
   assert(m_oldPath != TFilePath());
   TFilePath fp = m_oldPath;
   SceneResource::updatePath(fp);
@@ -449,7 +455,7 @@ SceneSound::SceneSound(ToonzScene *scene, TXshSoundLevel *sl)
 
 //-----------------------------------------------------------------------------
 
-bool SceneSound::save() {
+bool SceneSound::save(bool) {
   assert(m_oldPath != TFilePath());
   TFilePath fp = m_oldPath;
   SceneResource::updatePath(fp);
@@ -537,8 +543,8 @@ void SceneResources::getResources() {
 
 //-----------------------------------------------------------------------------
 
-bool SceneResources::save(const TFilePath newScenePath,
-                          bool showWarnings) {
+bool SceneResources::save(const TFilePath newScenePath, bool showWarnings,
+                          bool backUpUnchangedLevels) {
   TFilePath oldScenePath = m_scene->getScenePath();
   ScenePathRestorer restorePath(m_scene, oldScenePath);
   // TODO: The save path of resources should not be decided by changing scene's property,
@@ -548,7 +554,7 @@ bool SceneResources::save(const TFilePath newScenePath,
   bool saveSucceeded = true;
   QStringList failedList;
   for (int i = 0; i < (int)m_resources.size(); i++) {
-    if (!m_resources[i]->save()) {
+    if (!m_resources[i]->save(backUpUnchangedLevels)) {
       saveSucceeded = false;
       failedList << m_resources[i]->getResourceName();
     }
