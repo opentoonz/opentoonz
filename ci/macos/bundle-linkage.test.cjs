@@ -207,15 +207,25 @@ function recover(fixture, runTools = [], aliases = new Map()) {
 }
 
 const tests = [
-  ['main executable is signed with the app seal after install-name edits', () => {
+  ['the app seal follows signing of both edited and untouched nested images', () => {
     const images = opencvFixture();
     images.get(main).rpaths.push('@loader_path');
+    const unchanged = bundle + '/Frameworks/libpcre2-16.0.dylib';
+    const framework = bundle + '/Frameworks/QtCore.framework/Versions/5';
+    images.set(unchanged, input([], [], '@rpath/libpcre2-16.0.dylib'));
+    images.set(framework + '/QtCore', input([], [], '@rpath/QtCore.framework/Versions/5/QtCore'));
     const tools = [];
     execute('relocate', images, tools);
     assert(tools.some(([cmd, ...args]) => cmd === 'install_name_tool' && args.at(-1) === main));
-    const signed = tools.filter(([cmd]) => cmd === 'codesign').map(args => args.at(-1));
+    assert(!tools.some(([cmd, ...args]) => cmd === 'install_name_tool' && args.at(-1) === unchanged));
+    const signed = tools.filter(([cmd, flag]) => cmd === 'codesign' && flag === '--force')
+      .map(args => args.at(-1));
+    assert(signed.includes(unchanged));
+    assert(signed.includes(framework));
+    assert.equal(signed.includes(framework + '/QtCore'), false);
     assert.equal(signed.includes(main), false);
     assert.equal(signed.at(-1), app);
+    assert(tools.some(args => args.join(' ') === 'codesign --verify --deep --strict ' + app));
   }],
   ...['37.0.0', '36.2.0'].map(version => [`Protobuf ${version} closes same-keg and declared cross-keg imports`, () => {
     const f = protobufFixture(version);

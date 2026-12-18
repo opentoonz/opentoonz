@@ -491,6 +491,7 @@ function relocate() {
 
   gcc.write();
   recovery.write();
+  const frameworkVersions = new Set();
   // Plan the entire closure before changing any install names.
   for (const [file, source] of originals) {
     const info = inspect(source);
@@ -508,17 +509,28 @@ function relocate() {
       console.log(`Bundling ${source} -> ${path.relative(contents, file)}`);
       fs.copyFileSync(source, file, fs.constants.COPYFILE_EXCL);
     }
-    if (changes.length) {
-      const mode = fs.statSync(file).mode;
-      fs.chmodSync(file, mode | 0o200);
-      run('install_name_tool', [...changes, file]);
-      // Install-name edits invalidate the existing signatures, including ARM64 ad hoc ones.
-      // Sign the main executable as part of the final app resource seal.
-      if (file !== main) run('codesign', ['--force', '--sign', '-', file]);
+    const mode = fs.statSync(file).mode;
+    fs.chmodSync(file, mode | 0o200);
+    try {
+      if (changes.length) run('install_name_tool', [...changes, file]);
+      // Deployment may have invalidated a signature even when relocation
+      // leaves this image unchanged. Seal nested code before signing the app.
+      const framework = path.relative(frameworks, file)
+        .match(/^([^/]+)\.framework\/Versions\/[^/]+\/([^/]+)$/);
+      if (framework && framework[1] === framework[2]) {
+        frameworkVersions.add(path.dirname(file));
+      } else if (file !== main) {
+        run('codesign', ['--force', '--sign', '-', file]);
+      }
+    } finally {
       fs.chmodSync(file, mode);
     }
   }
+  for (const version of frameworkVersions) {
+    run('codesign', ['--force', '--sign', '-', version]);
+  }
   run('codesign', ['--force', '--sign', '-', app]);
+  run('codesign', ['--verify', '--deep', '--strict', app]);
   // Re-read edited binaries rather than trusting cached pre-relocation metadata.
   inspectCache.clear();
   auditOpenCV(originals.keys(), 'after relocation');
