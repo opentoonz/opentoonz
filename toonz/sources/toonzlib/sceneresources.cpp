@@ -301,7 +301,8 @@ bool SceneLevel::save(bool backUpUnchangedLevels) {
     try {
       m_sl->saveMissingBackup(actualFp);
     } catch (...) {
-      saveSucceeded = false;
+      TLogger::warning() << "Can't create missing level backup for "
+                         << actualFp;
     }
   }
   fp = m_oldScannedPath;
