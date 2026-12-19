@@ -1465,10 +1465,10 @@ void DvDirTreeView::onRefreshStatusDone(const QString &text) {
 
   bool nodeChanged = false;
 
-  // If needed, transform the DvDirVersionControlNode "vcNode" to a
-  // DvDirVersionControlProjectNode
-  // And put it on the tree (removing the previous entry)
-  if (m_currentRefreshedNode->getNodeType() != "Project" &&
+  // Only promote folders inside a repository. The root carries the SVN
+  // configuration even when its working copy is also an OpenToonz project.
+  if (!dynamic_cast<DvDirVersionControlRootNode *>(m_currentRefreshedNode) &&
+      m_currentRefreshedNode->getNodeType() != "Project" &&
       TProjectManager::instance()->isProject(nodePath)) {
     DvDirModelNode *parentNode = m_currentRefreshedNode->getParent();
     if (parentNode) {
