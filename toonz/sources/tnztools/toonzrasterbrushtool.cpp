@@ -413,23 +413,6 @@ static void addStroke(TTool::Application *application, const TVectorImageP &vi,
 
 namespace {
 
-//-------------------------------------------------------------------
-
-enum DrawOrder { OverAll = 0, UnderAll, PaletteOrder };
-
-void getAboveStyleIdSet(int styleId, TPaletteP palette,
-                        QSet<int> &aboveStyles) {
-  if (!palette) return;
-  for (int p = 0; p < palette->getPageCount(); p++) {
-    TPalette::Page *page = palette->getPage(p);
-    for (int s = 0; s < page->getStyleCount(); s++) {
-      int tmpId = page->getStyleId(s);
-      if (tmpId == styleId) return;
-      if (tmpId != 0) aboveStyles.insert(tmpId);
-    }
-  }
-}
-
 //=========================================================================================================
 
 class RasterBrushUndo final : public TRasterUndo {
