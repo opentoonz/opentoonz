@@ -176,11 +176,8 @@ void timeStretch(int newRange, TimeStretchPopup::STRETCH_TYPE type) {
       r1 = xsheet->getFrameCount() - 1;
     }
     c1 = xsheet->getColumnCount() - 1;
-    int c;
-    for (c = c1; c >= c0; c--)
-      if (!xsheet->getColumn(c) && !xsheet->getColumn(c)->isEmpty()) break;
   }
-  assert(r1 >= r0 && c1 >= c0);
+  if (r1 < r0 || c1 < c0) return;
   if (r1 - r0 + 1 == newRange) return;
 
   // Stretching resamples the cells of a shape tween, but not its rows

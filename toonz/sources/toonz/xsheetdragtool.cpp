@@ -385,7 +385,7 @@ public:
     for (int c = m_col; c < m_col + m_colCount; c++) {
       TXshColumn *column           = xsh->getColumn(c);
       TXshLevelColumn *levelColumn = column ? column->getLevelColumn() : 0;
-      if (!levelColumn) continue;
+      if (!levelColumn || levelColumn->isLocked()) continue;
       const std::vector<TShapeTween> &tweens = levelColumn->getShapeTweens();
       levelColumn->setShapeTweens(
           m_deltaRow < 0 ? TShapeTween::withRowsRemoved(tweens, r, count)
@@ -754,7 +754,7 @@ public:
         getViewer()->setCurrentRow(m_r0);
         m_columns.clear();
         m_columns.push_back(CellBuilder(xsh, r0, c0, m_rowCount, m_invert));
-        m_undo->setCells(xsh, r0, c0, m_rowCount - 1, m_colCount);
+        m_undo->setCells(xsh, r0, c0, m_rowCount, m_colCount);
       }
       onCellChange(row, col);
     } else
