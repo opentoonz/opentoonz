@@ -649,6 +649,7 @@ public:
             emptyCells.push_back(std::make_pair(row, c));
         }
         nextRow = std::max(nextRow, r1);
+        r       = std::max(r, r1 - 1);  // the rest of the key is added
       }
     }
   }

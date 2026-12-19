@@ -1904,6 +1904,8 @@ TFrameId ToolUtils::getNewFrameId(TXshSimpleLevel *sl, int row) {
     fid = TFrameId(fid.getNumber(), 'a');
     while (fid.getLetter().toUtf8().at(0) < 'z' && sl->isFid(fid))
       fid = TFrameId(fid.getNumber(), fid.getLetter().toUtf8().at(0) + 1);
+    // All the suffixes are taken: the number after the last drawing is free
+    if (sl->isFid(fid)) fid = TFrameId(sl->getLastFid().getNumber() + 1);
   }
   return fid;
 }

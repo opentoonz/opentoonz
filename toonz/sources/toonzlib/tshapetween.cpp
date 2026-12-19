@@ -242,11 +242,16 @@ void ShapeTweens::ColumnSnapshot::restore(TXsheet *xsh) const {
 
 int ShapeTweens::ColumnSnapshot::memorySize() const {
   size_t bytes = m_entries.capacity() * sizeof(Entry);
-  for (const Entry &entry : m_entries) {
-    bytes += entry.tweens.capacity() * sizeof(TShapeTween);
-    for (const TShapeTween &tween : entry.tweens)
-      bytes += tween.m_holds.size() * (sizeof(int) + 3 * sizeof(void *));
-  }
+  for (const Entry &entry : m_entries)
+    bytes += ShapeTweens::memorySize(entry.tweens);
+  return static_cast<int>(bytes);
+}
+
+int ShapeTweens::memorySize(const std::vector<TShapeTween> &tweens) {
+  size_t bytes = tweens.capacity() * sizeof(TShapeTween);
+  // A node of the holds' set: the row, three links and its color
+  for (const TShapeTween &tween : tweens)
+    bytes += tween.m_holds.size() * (sizeof(int) + 3 * sizeof(void *));
   return static_cast<int>(bytes);
 }
 
@@ -516,7 +521,10 @@ std::uint64_t ShapeTweens::getSignature(const TVectorImageP &img) {
     const TStroke *s = img->getStroke(i);
     hashWord(hash, std::uint64_t(s->getStyle()));
     hashWord(hash, std::uint64_t(s->isSelfLoop()));
+    // Ungrouped strokes can share a group with the previous one: the common
+    // depth alone misses grouping them
     hashWord(hash, std::uint64_t(img->getCommonGroupDepth(i, i ? i - 1 : 0)));
+    hashWord(hash, std::uint64_t(img->getGroupDepth(i)));
     const auto &outline = s->outlineOptions();
     hashWord(hash, outline.m_capStyle);
     hashWord(hash, outline.m_joinStyle);

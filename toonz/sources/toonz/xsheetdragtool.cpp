@@ -375,6 +375,24 @@ public:
 
   void restoreShapeTweens(TXsheet *xsh) const { m_shapeTweens.restore(xsh); }
 
+  //! Gives the columns the tweens redo makes from the saved ones. A drag
+  //! removing and inserting rows on its way would lose the holds in them.
+  void applyShapeTweens(TXsheet *xsh) const {
+    m_shapeTweens.restore(xsh);
+    if (!m_insert || m_deltaRow == 0) return;
+    int count = abs(m_deltaRow);
+    int r     = m_row + m_rowCount - count;
+    for (int c = m_col; c < m_col + m_colCount; c++) {
+      TXshColumn *column           = xsh->getColumn(c);
+      TXshLevelColumn *levelColumn = column ? column->getLevelColumn() : 0;
+      if (!levelColumn) continue;
+      const std::vector<TShapeTween> &tweens = levelColumn->getShapeTweens();
+      levelColumn->setShapeTweens(
+          m_deltaRow < 0 ? TShapeTween::withRowsRemoved(tweens, r, count)
+                         : TShapeTween::withRowsInserted(tweens, r, count));
+    }
+  }
+
   void removeCells() const {
     assert(m_deltaRow != 0);
     TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
@@ -875,6 +893,7 @@ public:
         m_undo->setCells(getViewer()->getXsheet(), m_r0, m_c0, m_r1 - m_r0 + 1,
                          m_colCount);
       m_undo->setDeltaRow(delta);
+      m_undo->applyShapeTweens(getViewer()->getXsheet());
       TUndoManager::manager()->add(m_undo);
       TApp::instance()->getCurrentScene()->setDirtyFlag(true);
       TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();

@@ -49,6 +49,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <set>
 
 //=============================================================================
 
@@ -62,19 +63,30 @@ void notifyTweensChanged() {
 
 //-----------------------------------------------------------------------------
 
+//! An undo block opened at the first change: opening one discards the redo
+//! history, which a command that changes nothing must keep.
+class LazyUndoBlock {
+  std::unique_ptr<TUndoScopedBlock> m_block;
+
+public:
+  void open() {
+    if (!m_block) m_block.reset(new TUndoScopedBlock);
+  }
+};
+
+//-----------------------------------------------------------------------------
+
 class ShapeTweensUndo final : public TUndo {
   TXshColumnP m_column;
   std::vector<TShapeTween> m_before, m_after;
   QString m_historyString;
 
 public:
-  ShapeTweensUndo(TXshLevelColumn *column,
-                  const std::vector<TShapeTween> &before,
-                  const std::vector<TShapeTween> &after,
-                  const QString &historyString)
+  ShapeTweensUndo(TXshLevelColumn *column, std::vector<TShapeTween> before,
+                  std::vector<TShapeTween> after, const QString &historyString)
       : m_column(column)
-      , m_before(before)
-      , m_after(after)
+      , m_before(std::move(before))
+      , m_after(std::move(after))
       , m_historyString(historyString) {}
 
   void set(const std::vector<TShapeTween> &tweens) const {
@@ -85,8 +97,8 @@ public:
   void redo() const override { set(m_after); }
 
   int getSize() const override {
-    return sizeof(*this) +
-           int((m_before.size() + m_after.size()) * sizeof(TShapeTween));
+    return sizeof(*this) + ShapeTweens::memorySize(m_before) +
+           ShapeTweens::memorySize(m_after);
   }
   QString getHistoryString() override { return m_historyString; }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -167,6 +179,20 @@ std::vector<TShapeTween> mergeShapeTweenCandidates(
   return merged;
 }
 
+//! Replaces the tweens of a column, as one undoable change. Opens \b block
+//! first, unless the tweens are the same.
+void setShapeTweens(TXshLevelColumn *column,
+                    const std::vector<TShapeTween> &tweens,
+                    const QString &historyString, LazyUndoBlock &block) {
+  if (column->getShapeTweens() == tweens) return;
+  block.open();
+  std::vector<TShapeTween> before = column->getShapeTweens();
+  column->setShapeTweens(tweens);
+  TUndoManager::manager()->add(new ShapeTweensUndo(
+      column, std::move(before), column->getShapeTweens(), historyString));
+  notifyTweensChanged();
+}
+
 //! Calls \b change on each tween reaching into the selected rows, then applies
 //! the changed columns as one undoable step.
 template <class Change>
@@ -174,7 +200,8 @@ void changeSelectedTweens(const QString &historyString, Change change) {
   int r0, c0, r1, c1;
   getTargetCells(r0, c0, r1, c1);
   bool found = false;
-  TUndoManager::manager()->beginBlock();
+  // Opened at the first change: none when no tween is found
+  LazyUndoBlock block;
   for (int c = c0; c <= c1; ++c) {
     TXshLevelColumn *column = levelColumn(c);
     if (!column || column->isLocked()) continue;
@@ -184,9 +211,8 @@ void changeSelectedTweens(const QString &historyString, Change change) {
       found         = found || selected;
       if (!selected || change(tween, r0, r1)) tweens.push_back(tween);
     }
-    ShapeTweenCmd::setShapeTweens(column, tweens, historyString);
+    setShapeTweens(column, tweens, historyString, block);
   }
-  TUndoManager::manager()->endBlock();
   if (!found)
     DVGui::info(QObject::tr("There is no shape tween in the selected cells."));
 }
@@ -273,12 +299,17 @@ public:
     notify();
   }
 
-  void redo() const override {
+  //! Redo without notifying the change: for a command making many drawings.
+  void apply() const {
     for (const Drawing &d : m_drawings) {
       d.level->setFrame(d.fid, TImageP(d.image->cloneImage()));
       d.level->setDirtyFlag(true);
       IconGenerator::instance()->invalidate(d.level.getPointer(), d.fid);
     }
+  }
+
+  void redo() const override {
+    apply();
     notify();
   }
 
@@ -307,10 +338,18 @@ class ShapeTweenCellsUndo final : public TUndo {
   }
 
 public:
-  ShapeTweenCellsUndo(TXshColumn *column, int row,
-                      const std::vector<TXshCell> &before,
-                      const std::vector<TXshCell> &after)
-      : m_column(column), m_row(row), m_before(before), m_after(after) {}
+  ShapeTweenCellsUndo(TXshColumn *column, int row, std::vector<TXshCell> before,
+                      std::vector<TXshCell> after)
+      : m_column(column)
+      , m_row(row)
+      , m_before(std::move(before))
+      , m_after(std::move(after)) {}
+
+  //! Redo without notifying the change: for a command setting many cells.
+  void apply() const {
+    m_column->getCellColumn()->setCells(m_row, (int)m_after.size(),
+                                        m_after.data());
+  }
 
   void undo() const override { set(m_before); }
   void redo() const override { set(m_after); }
@@ -394,6 +433,8 @@ TFrameId newDrawingFId(TXshSimpleLevel *level, TXshCellColumn *column,
   } else
     fid = animationSheet ? ToolUtils::getNewFrameId(level, row)
                          : level->index2fid(level->getFrameCount());
+  // The undo of the new drawing erases it: never hand out one in use
+  if (level->isFid(fid)) fid = TFrameId(level->getLastFid().getNumber() + 1);
   level->formatFId(fid, scene->getProperties()->formatTemplateFIdForInput());
   return fid;
 }
@@ -430,6 +471,8 @@ void pasteAsDrawings() {
         const TCellData::CopiedTween &copied = tweens[i];
         if (!copied.valid || !copied.tween.contains(r)) continue;
         int poseRow = copied.tween.getPoseRow(r);
+        // Key A and its holds show its drawing
+        if (poseRow == copied.tween.m_startRow) break;
         auto key    = std::make_pair(i, poseRow);
         auto found  = baked.find(key);
         if (found != baked.end()) {
@@ -439,7 +482,13 @@ void pasteAsDrawings() {
         TImageP image =
             ShapeTweens::generate(copied.a, copied.b, copied.tween, r);
         TXshSimpleLevel *level = copied.a.getSimpleLevel();
-        if (!image || !level || level->isReadOnly()) break;
+        // Nothing has changed yet: paste all the poses or none
+        if (!image || !level || level->isReadOnly()) {
+          DVGui::warning(QObject::tr(
+              "An inbetween could not be baked, as when a key has no strokes "
+              "or its level is not editable. Nothing was pasted."));
+          return;
+        }
 
         auto number = lastNumber.find(level);
         if (number == lastNumber.end())
@@ -467,132 +516,161 @@ void pasteAsDrawings() {
   selection->pasteCellData(bakedData.get(), additionalUndo);
 }
 
-}  // namespace
-
-//=============================================================================
-
-void ShapeTweenCmd::setShapeTweens(TXshLevelColumn *column,
-                                   const std::vector<TShapeTween> &tweens,
-                                   const QString &historyString) {
-  std::vector<TShapeTween> before = column->getShapeTweens();
-  if (before == tweens) return;
-  column->setShapeTweens(tweens);
-  TUndoManager::manager()->add(new ShapeTweensUndo(
-      column, before, column->getShapeTweens(), historyString));
-  notifyTweensChanged();
-}
-
 //-----------------------------------------------------------------------------
 
-int ShapeTweenCmd::convertToDrawings(int r0, int c0, int r1, int c1) {
-  TXsheet *xsh  = TApp::instance()->getCurrentXsheet()->getXsheet();
+//! Bakes what each pose or hold of a shape tween in the cells shows as a new
+//! drawing of the level (a hold sharing its pose's), as one undoable step. The
+//! cells after each one in its tween hold its drawing, and the tween is split
+//! there. Returns how many cells were converted; \b failed tells whether some
+//! were left as they are because their in-between could not be made.
+int convertToDrawings(int r0, int c0, int r1, int c1, bool &failed) {
   int converted = 0;
+  failed        = false;
+  {
+    LazyUndoBlock block;
+    for (int col = std::max(c0, 0); col <= c1; ++col) {
+      TXshLevelColumn *column = levelColumn(col);
+      if (!column || column->isLocked()) continue;
 
-  TUndoManager::manager()->beginBlock();
-  for (int col = std::max(c0, 0); col <= c1; ++col) {
-    TXshLevelColumn *column = levelColumn(col);
-    if (!column || column->isLocked()) continue;
-
-    // What each tween cell shows, worked out before anything changes. A hold
-    // shares the drawing made for its pose.
-    struct Conversion {
-      int row, end;              // the row, and the end of its tween
-      std::pair<int, int> pose;  // its tween's start and its pose row
-    };
-    struct Pose {
-      TXshSimpleLevel *level;
-      TImageP image;
-    };
-    std::vector<Conversion> conversions;
-    std::map<std::pair<int, int>, Pose> poses;
-    bool readOnly = false;
-    for (int row = r0; row <= r1; ++row) {
-      if (!ShapeTweens::isTweenCell(xsh, row, col)) continue;
-      const TShapeTween &tween = *column->getShapeTween(row);
-      const TXshCell a         = column->getCell(tween.m_startRow);
-      TXshSimpleLevel *level   = a.getSimpleLevel();
-      if (level->isReadOnly()) {
-        readOnly = true;
-        break;
+      // What each tween cell shows, worked out before anything changes. A hold
+      // shares the drawing made for its pose.
+      struct Conversion {
+        int row, end;              // the row, and the end of its tween
+        std::pair<int, int> pose;  // its tween's start and its pose row
+      };
+      struct Pose {
+        TXshSimpleLevel *level;
+        TImageP image;  // empty when no in-between could be made
+      };
+      std::vector<Conversion> conversions;
+      std::map<std::pair<int, int>, Pose> poses;
+      bool readOnly = false;
+      // Each tween is checked once, not for each of its rows
+      const TShapeTween *checked = nullptr;
+      bool valid                 = false;
+      for (int row = r0; row <= r1; ++row) {
+        const TShapeTween *tween = column->getShapeTween(row);
+        if (!tween || row == tween->m_startRow) continue;
+        if (tween != checked) {
+          checked = tween;
+          valid   = ShapeTweens::isValid(column, *tween);
+        }
+        if (!valid) continue;
+        const TXshCell a       = column->getCell(tween->m_startRow);
+        TXshSimpleLevel *level = a.getSimpleLevel();
+        if (level->isReadOnly()) {
+          readOnly = true;
+          break;
+        }
+        auto pose  = std::make_pair(tween->m_startRow, tween->getPoseRow(row));
+        auto found = poses.find(pose);
+        if (found == poses.end()) {
+          TImageP shown = ShapeTweens::generate(
+              a, column->getCell(tween->m_endRow), *tween, row);
+          // A hold of key A shows it; else no in-between could be made
+          if (!shown && pose.second == tween->m_startRow)
+            shown = a.getImage(false);
+          found = poses
+                      .insert({pose,
+                               {level, shown ? TImageP(shown->cloneImage())
+                                             : TImageP()}})
+                      .first;
+        }
+        if (!found->second.image) {
+          failed = true;
+          continue;
+        }
+        conversions.push_back({row, tween->m_endRow, pose});
       }
-      auto pose = std::make_pair(tween.m_startRow, tween.getPoseRow(row));
-      if (!poses.count(pose)) {
-        TImageP shown = ShapeTweens::generate(
-            a, column->getCell(tween.m_endRow), tween, row);
-        // A hold of key A shows it; else no in-between could be made
-        if (!shown && pose.second == tween.m_startRow)
-          shown = a.getImage(false);
-        if (!shown) continue;
-        poses[pose] = {level, TImageP(shown->cloneImage())};
+      if (readOnly) {
+        DVGui::warning(QObject::tr("The level is not editable."));
+        continue;
       }
-      conversions.push_back({row, tween.m_endRow, pose});
-    }
-    if (readOnly) {
-      DVGui::warning(QObject::tr("The level is not editable."));
-      continue;
-    }
-    if (conversions.empty()) continue;
+      if (conversions.empty()) continue;
+      block.open();
 
-    // Each converted cell is a key now: it and the cells after it in its tween
-    // hold its new drawing. The drawings are made from the top, each numbered
-    // after the drawings above it in the column.
-    std::map<std::pair<int, int>, TXshCell> made;
-    for (const Conversion &conversion : conversions) {
-      auto found = made.find(conversion.pose);
-      if (found == made.end()) {
+      // Each converted pose is a key now: its cells and the ones after it in
+      // its tween hold its new drawing, up to the next converted pose. The
+      // drawings are made from the top, each numbered after the drawings above
+      // it in the column.
+      for (size_t i = 0; i < conversions.size(); ++i) {
+        const Conversion &conversion = conversions[i];
+        // The rest of a selected pose's cells come with its first one
+        if (i > 0 && conversions[i - 1].pose == conversion.pose) continue;
+        size_t next = i + 1;
+        while (next < conversions.size() &&
+               conversions[next].pose == conversion.pose)
+          ++next;
+        int end = next < conversions.size() &&
+                          conversions[next].pose.first == conversion.pose.first
+                      ? conversions[next].row
+                      : conversion.end;
+
         const Pose &pose = poses[conversion.pose];
         TFrameId fid     = newDrawingFId(pose.level, column, conversion.row);
         BakedDrawingsUndo *drawing = new BakedDrawingsUndo;
         drawing->add({pose.level, fid, pose.image});
-        drawing->redo();
+        drawing->apply();
         TUndoManager::manager()->add(drawing);
-        found = made.insert({conversion.pose, TXshCell(pose.level, fid)}).first;
-      }
-      int count = conversion.end - conversion.row;
-      std::vector<TXshCell> before(count), after(count, found->second);
-      column->getCells(conversion.row, count, before.data());
-      ShapeTweenCellsUndo *cells =
-          new ShapeTweenCellsUndo(column, conversion.row, before, after);
-      cells->redo();
-      TUndoManager::manager()->add(cells);
-    }
 
-    // Split the tweens at the converted cells
-    std::vector<TShapeTween> tweens = column->getShapeTweens();
-    for (const Conversion &conversion : conversions) {
-      int row = conversion.row;
-      for (size_t i = 0; i < tweens.size(); ++i) {
-        if (!tweens[i].contains(row) || row == tweens[i].m_startRow) continue;
+        int count = end - conversion.row;
+        std::vector<TXshCell> before(count),
+            after(count, TXshCell(pose.level, fid));
+        column->getCells(conversion.row, count, before.data());
+        ShapeTweenCellsUndo *cells = new ShapeTweenCellsUndo(
+            column, conversion.row, std::move(before), std::move(after));
+        cells->apply();
+        TUndoManager::manager()->add(cells);
+      }
+
+      // Split the tweens at the converted cells. Both are in order, so the
+      // search for each cell's tween goes on from the last one.
+      std::set<int> convertedRows;
+      for (const Conversion &conversion : conversions)
+        convertedRows.insert(conversion.row);
+      std::vector<TShapeTween> tweens = column->getShapeTweens();
+      size_t i                        = 0;
+      for (int row : convertedRows) {
+        while (i < tweens.size() && tweens[i].m_endRow <= row) ++i;
+        if (i == tweens.size() || !tweens[i].contains(row) ||
+            row == tweens[i].m_startRow)
+          continue;
         std::vector<TShapeTween> halves = ShapeTweens::split(tweens[i], row);
         tweens.erase(tweens.begin() + i);
         tweens.insert(tweens.begin() + i, halves.begin(), halves.end());
-        break;
       }
-    }
-    // Drop the parts of split tweens left holding one drawing, as between a
-    // pose and its hold
-    auto isConverted = [&](int row) {
-      return std::any_of(conversions.begin(), conversions.end(),
-                         [row](const Conversion &c) { return c.row == row; });
-    };
-    tweens.erase(std::remove_if(tweens.begin(), tweens.end(),
-                                [&](const TShapeTween &tween) {
-                                  return (isConverted(tween.m_startRow) ||
-                                          isConverted(tween.m_endRow)) &&
-                                         column->getCell(tween.m_startRow) ==
-                                             column->getCell(tween.m_endRow);
-                                }),
-                 tweens.end());
+      // Drop the parts of split tweens left holding one drawing, as between a
+      // pose and its hold
+      auto isConverted = [&](int row) { return convertedRows.count(row) > 0; };
+      tweens.erase(std::remove_if(tweens.begin(), tweens.end(),
+                                  [&](const TShapeTween &tween) {
+                                    return (isConverted(tween.m_startRow) ||
+                                            isConverted(tween.m_endRow)) &&
+                                           column->getCell(tween.m_startRow) ==
+                                               column->getCell(tween.m_endRow);
+                                  }),
+                   tweens.end());
 
-    setShapeTweens(column, tweens, QObject::tr("Convert inbetween to drawing"));
-    converted += (int)conversions.size();
+      setShapeTweens(column, tweens,
+                     QObject::tr("Convert inbetween to drawing"), block);
+      converted += (int)conversions.size();
+    }
   }
-  TUndoManager::manager()->endBlock();
+  // The drawings and cells were set without notifying each change
+  if (converted) {
+    TApp::instance()->getCurrentLevel()->notifyLevelChange();
+    notifyTweensChanged();
+  }
+  if (failed)
+    DVGui::warning(QObject::tr(
+        "Some inbetweens could not be made, as when a key has no strokes, and "
+        "were left as they are."));
   return converted;
 }
 
-//-----------------------------------------------------------------------------
+}  // namespace
 
+//-----------------------------------------------------------------------------
 void ShapeTweenCmd::askToConvert() {
   TApp *app = TApp::instance();
   int row   = app->getCurrentFrame()->getFrame();
@@ -603,7 +681,8 @@ void ShapeTweenCmd::askToConvert() {
       QObject::tr("Convert this frame to a drawing? The tween will be split "
                   "here."),
       QObject::tr("Convert"), QObject::tr("Cancel"), 0);
-  if (answer == 1) convertToDrawings(row, col, row, col);
+  bool failed;
+  if (answer == 1) convertToDrawings(row, col, row, col, failed);
 }
 
 //-----------------------------------------------------------------------------
@@ -643,15 +722,14 @@ bool ShapeTweenCmd::reframe(int r0, int c0, int r1, int c1, int step) {
     targets.push_back({column, int(it - tweens.begin())});
   }
 
-  TUndoManager::manager()->beginBlock();
+  LazyUndoBlock block;
   for (const auto &target : targets) {
     TXshLevelColumn *column = target.first;
     if (column->isLocked()) continue;
     std::vector<TShapeTween> tweens = column->getShapeTweens();
     tweens[target.second].setPoseStep(step);
-    setShapeTweens(column, tweens, QObject::tr("Shape Tween Timing"));
+    setShapeTweens(column, tweens, QObject::tr("Shape Tween Timing"), block);
   }
-  TUndoManager::manager()->endBlock();
   return true;
 }
 
@@ -691,7 +769,8 @@ public:
   void execute() override {
     int r0, c0, r1, c1;
     getTargetCells(r0, c0, r1, c1);
-    if (!ShapeTweenCmd::convertToDrawings(r0, c0, r1, c1))
+    bool failed;
+    if (!convertToDrawings(r0, c0, r1, c1, failed) && !failed)
       DVGui::info(QObject::tr(
           "Select poses or holds of a shape tween to convert them."));
   }
@@ -707,7 +786,7 @@ public:
     bool created = false;
     const bool retainConnections =
         Preferences::instance()->getInbetweenRetainConnections();
-    TUndoManager::manager()->beginBlock();
+    LazyUndoBlock block;
     for (int c = c0; c <= c1; ++c) {
       TXshLevelColumn *column = levelColumn(c);
       if (!column || column->isLocked()) continue;
@@ -723,10 +802,8 @@ public:
 
       std::vector<TShapeTween> after =
           mergeShapeTweenCandidates(column->getShapeTweens(), candidates);
-      ShapeTweenCmd::setShapeTweens(column, after,
-                                    QObject::tr("Create Shape Tween"));
+      setShapeTweens(column, after, QObject::tr("Create Shape Tween"), block);
     }
-    TUndoManager::manager()->endBlock();
     if (!created)
       DVGui::warning(QObject::tr(
           "A shape tween needs cells holding a Toonz Vector drawing, followed "

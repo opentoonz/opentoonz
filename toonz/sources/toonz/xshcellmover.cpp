@@ -486,8 +486,10 @@ public:
     if ((m_cellsMover.getQualifiers() & CellsMover::eCopyCells) == 0 &&
         (m_cellsMover.getQualifiers() & CellsMover::eOverwriteCells) == 0)
       m_cellsMover.undoMoveCells(m_cellsMover.getStartPos(), false);
-    if (m_cellsMover.getQualifiers() &
-        CellsMover::eOverwriteCells) {  // rimuove le celle vecchie
+    // A copy leaves the source cells, even with the overwrite qualifier
+    if ((m_cellsMover.getQualifiers() & CellsMover::eCopyCells) == 0 &&
+        (m_cellsMover.getQualifiers() &
+         CellsMover::eOverwriteCells)) {  // rimuove le celle vecchie
       int c, ra = m_cellsMover.getStartPos().y,
              rowCount = m_cellsMover.getRowCount();
       if (!m_cellsMover.getOrientation()->isVerticalTimeline())

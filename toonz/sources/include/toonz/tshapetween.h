@@ -123,6 +123,9 @@ DVAPI bool findRange(const TXshCellColumn *column, int row, int &startRow,
 DVAPI TImageP generate(const TXshCell &a, const TXshCell &b,
                        const TShapeTween &tween, int row);
 
+//! An estimate of the memory held by \b tweens, for undo sizes.
+DVAPI int memorySize(const std::vector<TShapeTween> &tweens);
+
 //! An estimate of the memory held by \b image, for undo sizes: the control
 //! points of a Toonz Vector drawing's strokes, and its regions. Zero for other
 //! images.

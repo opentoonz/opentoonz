@@ -1058,18 +1058,7 @@ QMenuBar *StackedMenuBar::createXsheetMenuBar() {
     addMenuItem(eachMenu, MI_Each3);
     addMenuItem(eachMenu, MI_Each4);
   }
-  QMenu *shapeTweenMenu = cellsMenu->addMenu(tr("Shape Tween"));
-  {
-    addMenuItem(shapeTweenMenu, MI_CreateShapeTween);
-    addMenuItem(shapeTweenMenu, MI_RemoveShapeTween);
-    shapeTweenMenu->addSeparator();
-    addMenuItem(shapeTweenMenu, MI_SetInbetweenFrame);
-    addMenuItem(shapeTweenMenu, MI_SetHoldFrame);
-    shapeTweenMenu->addSeparator();
-    addMenuItem(shapeTweenMenu, MI_ShapeTweenSettings);
-    addMenuItem(shapeTweenMenu, MI_ConvertInbetweenToDrawing);
-    addMenuItem(shapeTweenMenu, MI_PasteAsDrawings);
-  }
+  addShapeTweenMenu(cellsMenu);
 
   //----Edit Menu
   QMenu *editMenu = addMenu(tr("Edit"), xsheetMenuBar);
@@ -1494,18 +1483,7 @@ QMenuBar *StackedMenuBar::createFullMenuBar() {
   addMenuItem(cellsMenu, MI_TimeStretch);
   addMenuItem(cellsMenu, MI_AutoInputCellNumber);
   cellsMenu->addSeparator();
-  QMenu *tweenMenu = cellsMenu->addMenu(tr("Shape Tween"));
-  {
-    addMenuItem(tweenMenu, MI_CreateShapeTween);
-    addMenuItem(tweenMenu, MI_RemoveShapeTween);
-    tweenMenu->addSeparator();
-    addMenuItem(tweenMenu, MI_SetInbetweenFrame);
-    addMenuItem(tweenMenu, MI_SetHoldFrame);
-    tweenMenu->addSeparator();
-    addMenuItem(tweenMenu, MI_ShapeTweenSettings);
-    addMenuItem(tweenMenu, MI_ConvertInbetweenToDrawing);
-    addMenuItem(tweenMenu, MI_PasteAsDrawings);
-  }
+  addShapeTweenMenu(cellsMenu);
   cellsMenu->addSeparator();
   QMenu *drawingSubMenu = cellsMenu->addMenu(tr("Drawing Substitution"));
   {
@@ -1672,6 +1650,21 @@ QMenu *StackedMenuBar::addMenu(const QString &menuName, QMenuBar *menuBar) {
   QMenu *menu = new QMenu(menuName, menuBar);
   menuBar->addMenu(menu);
   return menu;
+}
+
+//-----------------------------------------------------------------------------
+
+void StackedMenuBar::addShapeTweenMenu(QMenu *cellsMenu) {
+  QMenu *tweenMenu = cellsMenu->addMenu(tr("Shape Tween"));
+  addMenuItem(tweenMenu, MI_CreateShapeTween);
+  addMenuItem(tweenMenu, MI_RemoveShapeTween);
+  tweenMenu->addSeparator();
+  addMenuItem(tweenMenu, MI_SetInbetweenFrame);
+  addMenuItem(tweenMenu, MI_SetHoldFrame);
+  tweenMenu->addSeparator();
+  addMenuItem(tweenMenu, MI_ShapeTweenSettings);
+  addMenuItem(tweenMenu, MI_ConvertInbetweenToDrawing);
+  addMenuItem(tweenMenu, MI_PasteAsDrawings);
 }
 
 //-----------------------------------------------------------------------------

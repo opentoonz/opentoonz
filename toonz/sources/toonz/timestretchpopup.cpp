@@ -18,6 +18,7 @@
 #include "toonz/txsheethandle.h"
 #include "toonz/txshcell.h"
 #include "toonz/txshcolumn.h"
+#include "toonz/txshlevelcolumn.h"
 #include "toonz/tshapetween.h"
 
 // TnzCore includes
@@ -181,6 +182,21 @@ void timeStretch(int newRange, TimeStretchPopup::STRETCH_TYPE type) {
   }
   assert(r1 >= r0 && c1 >= c0);
   if (r1 - r0 + 1 == newRange) return;
+
+  // Stretching resamples the cells of a shape tween, but not its rows
+  for (int c = c0; c <= c1; c++) {
+    TXshColumn *column           = xsheet->getColumn(c);
+    TXshLevelColumn *levelColumn = column ? column->getLevelColumn() : 0;
+    if (!levelColumn) continue;
+    for (const TShapeTween &tween : levelColumn->getShapeTweens())
+      if (tween.m_startRow <= r1 && tween.m_endRow > r0) {
+        DVGui::warning(QObject::tr(
+            "Time Stretch would break the shape tween in the selection. To "
+            "change a tween's timing, select only its cells and use Reframe "
+            "on 1's to 4's."));
+        return;
+      }
+  }
 
   TimeStretchUndo *undo = new TimeStretchUndo(r0, c0, r1, c1, newRange, type);
 

@@ -5,29 +5,11 @@
 
 #include <vector>
 
-#include <QString>
-
-#include "toonz/tshapetween.h"
-#include "toonz/txshcolumn.h"
-
-class TXshLevelColumn;
-
 //=============================================================================
 //  Commands on live shape tweens (see toonz/tshapetween.h)
 //-----------------------------------------------------------------------------
 
 namespace ShapeTweenCmd {
-
-//! Replaces the tweens of a column, as one undoable change.
-void setShapeTweens(TXshLevelColumn *column,
-                    const std::vector<TShapeTween> &tweens,
-                    const QString &historyString);
-
-//! Bakes what each pose or hold of a shape tween in the cells shows as a new
-//! drawing of the level (a hold sharing its pose's), as one undoable step. The
-//! cells after each one in its tween hold its drawing, and the tween is split
-//! there. Returns how many cells were converted.
-int convertToDrawings(int r0, int c0, int r1, int c1);
 
 //! Asks to convert the current cell, as before drawing on it.
 void askToConvert();
