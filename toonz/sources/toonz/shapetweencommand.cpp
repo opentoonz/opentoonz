@@ -473,8 +473,8 @@ void pasteAsDrawings() {
         int poseRow = copied.tween.getPoseRow(r);
         // Key A and its holds show its drawing
         if (poseRow == copied.tween.m_startRow) break;
-        auto key    = std::make_pair(i, poseRow);
-        auto found  = baked.find(key);
+        auto key   = std::make_pair(i, poseRow);
+        auto found = baked.find(key);
         if (found != baked.end()) {
           cell = found->second;
           break;
