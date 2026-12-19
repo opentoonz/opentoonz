@@ -851,7 +851,16 @@ void SceneViewer::onPress(const TMouseEvent &event) {
     m_mouseButton   = Qt::NoButton;
     m_buttonClicked = false;
     m_dragging      = false;
-    QTimer::singleShot(0, TApp::instance(), &ShapeTweenCmd::askToConvert);
+    // One pen press can also deliver a mouse press. Keep just one request
+    // pending, including while the dialog runs its own event loop.
+    static bool conversionPending = false;
+    if (!conversionPending) {
+      conversionPending = true;
+      QTimer::singleShot(0, TApp::instance(), [] {
+        ShapeTweenCmd::askToConvert();
+        conversionPending = false;
+      });
+    }
     return;
   }
   if (m_mouseButton == Qt::LeftButton && tool->preLeftButtonDown()) {
