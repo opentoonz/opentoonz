@@ -96,7 +96,10 @@ public:
   }
 
   bool matchesImage(const TVectorImageP& vi) const { return m_vi == vi; }
-  void refreshAfterSmooth() { resetControlPoints(); }
+  void refreshAfterSmooth() {
+    adjustChunkParity();
+    resetControlPoints();
+  }
 
   // Stroke index accessors
   void setStrokeIndex(int strokeIndex) { m_strokeIndex = strokeIndex; }

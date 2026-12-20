@@ -1,5 +1,4 @@
 #include "controlpointeditortool.h"
-#include "controlpointsmooth.h"
 #include "tools/strokeselection.h"
 
 #include <memory>
@@ -235,6 +234,44 @@ void ControlPointEditorTool::updateTranslation() {
 
 //---------------------------------------------------------------------------
 
+namespace {
+
+// Samples the stroke at even arc-length steps, keeping thickness, so it can be
+// refitted with the same fitter the vector brush uses for new strokes.
+std::vector<TThickPoint> sampleStroke(const TStroke &stroke, double step) {
+  const double length = stroke.getLength();
+  const int count =
+      std::max(2, std::min(20000, static_cast<int>(length / step) + 1));
+  std::vector<TThickPoint> samples;
+  samples.reserve(count);
+  for (int i = 0; i < count; ++i)
+    samples.push_back(stroke.getThickPoint(
+        stroke.getParameterAtLength(length * i / (count - 1))));
+  return samples;
+}
+
+// Largest distance from points along `from` to the nearest point of `to`.
+double maxDeviation(const TStroke &from, const TStroke &to) {
+  const double length = from.getLength();
+  double deviation    = 0.0;
+  for (int i = 0; i <= 400; ++i) {
+    const TThickPoint p =
+        from.getThickPoint(from.getParameterAtLength(length * i / 400));
+    const TThickPoint q = to.getThickPoint(to.getW(TPointD(p.x, p.y)));
+    deviation           = std::max(deviation, std::hypot(p.x - q.x, p.y - q.y));
+  }
+  return deviation;
+}
+
+// Editable points the Control Point Editor shows for a stroke: one for every
+// two quadratic chunks, plus the end point of an open stroke.
+int editablePointCount(const TStroke &stroke) {
+  const int pairs = (stroke.getChunkCount() + 1) / 2;
+  return stroke.isSelfLoop() ? pairs : pairs + 1;
+}
+
+}  // namespace
+
 QString ControlPointEditorTool::smoothSelectedStroke() {
   auto *app = getApplication();
   if (!isEnabled() || isBusy() || app->getCurrentTool()->getTool() != this ||
@@ -251,45 +288,45 @@ QString ControlPointEditorTool::smoothSelectedStroke() {
     return tr("Select an editable vector stroke first.");
 
   QMutexLocker lock(vi->getMutex());
-  TStroke *stroke = vi->getStroke(index);
-  std::vector<TThickPoint> original;
-  stroke->getControlPoints(original);
+  TStroke *stroke   = vi->getStroke(index);
   const bool closed = stroke->isSelfLoop();
-  if (original.size() < 5 || (original.size() - 1) % 4 != 0 ||
-      (original.size() - 1) / 4 + (closed ? 0 : 1) !=
-          static_cast<std::size_t>(
-              m_controlPointEditorStroke.getControlPointCount()))
-    return tr("No further shape-preserving simplification is available.");
+  const int current = m_controlPointEditorStroke.getControlPointCount();
+  const int minimum = closed ? 3 : 2;
+  if (current <= minimum || stroke->getLength() <= 0.0)
+    return tr("This stroke already has the fewest control points.");
 
-  auto samePoint = [](const TThickPoint &a, const TThickPoint &b) {
-    return a.x == b.x && a.y == b.y && a.thick == b.thick;
-  };
-  if (m_smoothStroke != stroke || m_smoothStrokeId != stroke->getId() ||
-      original.size() != m_smoothLastPoints.size() ||
-      !std::equal(original.begin(), original.end(), m_smoothLastPoints.begin(),
-                  samePoint))
-    m_smoothSpent = 0.0;
-
-  std::vector<ControlPointSmooth::Point> points;
-  points.reserve(original.size());
-  for (const auto &p : original) points.push_back({p.x, p.y, p.thick});
-  vi->findRegions();
-  // Avoid approximate edits to filled, closed or interacting geometry.
-  const double limit = !closed && vi->getStrokeCount() == 1 &&
-                               vi->getRegionCount() == 0 &&
-                               ControlPointSmooth::monotone(points)
-                           ? 0.1
-                           : 0.0;
-  auto result        = ControlPointSmooth::simplify(
-             points, closed, std::max(0.0, limit - m_smoothSpent));
-  if (!result.removed ||
-      (limit > 0.0 && !ControlPointSmooth::monotone(result.points)))
-    return tr("No further shape-preserving simplification is available.");
+  // Refit with a gradually looser tolerance until about 30% of the editable
+  // points are gone. Tolerances are in screen pixels at the current zoom,
+  // like the vector brush's Accuracy. Each candidate is measured against the
+  // current stroke and rejected if any part moves by more than 4 pixels, so a
+  // single click never visibly distorts the stroke.
+  const double pixel = std::max(getPixelSize(), 1e-6);
+  const int target   = std::max(1, current * 3 / 10);
+  auto samples       = sampleStroke(*stroke, 0.5 * pixel);
+  if (closed) samples.back() = samples.front();
+  std::unique_ptr<TStroke> best;
+  int bestCount         = current;
+  const double maxShift = 4.0 * pixel;
+  for (double error = 0.5 * pixel; error <= 8.0 * pixel; error *= 1.25) {
+    std::unique_ptr<TStroke> candidate(TStroke::interpolate(samples, error));
+    if (!candidate || candidate->getControlPointCount() < 3) continue;
+    if (closed) candidate->setSelfLoop(true);
+    const int count = editablePointCount(*candidate);
+    if (count >= bestCount || count < minimum ||
+        maxDeviation(*stroke, *candidate) > maxShift)
+      continue;
+    best      = std::move(candidate);
+    bestCount = count;
+    if (current - count >= target) break;
+  }
+  if (!best)
+    return tr(
+        "No further simplification is possible without changing the "
+        "shape.");
 
   std::vector<TThickPoint> replacement;
-  replacement.reserve(result.points.size());
-  for (const auto &p : result.points)
-    replacement.emplace_back(p[0], p[1], p[2]);
+  best->getControlPoints(replacement);
+  if (closed) replacement.back() = replacement.front();
 
   // Smooth changes the point count, so undo/redo must drop stale indices.
   auto undo =
@@ -297,12 +334,11 @@ QString ControlPointEditorTool::smoothSelectedStroke() {
   undo->addOldStroke(index, vi->getVIStroke(index));
   TStroke previous(*stroke);
   stroke->reshape(replacement.data(), static_cast<int>(replacement.size()));
-  vi->notifyChangedStrokes(index, &previous);
-  m_smoothStroke   = stroke;
-  m_smoothStrokeId = stroke->getId();
-  m_smoothSpent += result.error;
-  m_smoothLastPoints = std::move(replacement);
+  stroke->setSelfLoop(closed);
   m_controlPointEditorStroke.refreshAfterSmooth();
+  vi->notifyChangedStrokes(index, &previous);
+  const int removed =
+      current - m_controlPointEditorStroke.getControlPointCount();
   m_lastPointSelected = -1;
   m_action            = NONE;
   lock.unlock();
@@ -310,8 +346,8 @@ QString ControlPointEditorTool::smoothSelectedStroke() {
   TUndoManager::manager()->add(undo.release());
   notifyImageChanged();
   invalidate();
-  return tr("Removed %1 control point(s).")
-      .arg(static_cast<qulonglong>(result.removed));
+  if (removed <= 0) return tr("Smoothed the stroke.");
+  return tr("Removed %1 control point(s).").arg(removed);
 }
 
 //---------------------------------------------------------------------------
@@ -1012,9 +1048,6 @@ bool ControlPointEditorTool::onPropertyChanged(std::string propertyName) {
 //---------------------------------------------------------------------------
 
 void ControlPointEditorTool::onActivate() {
-  m_smoothStroke = nullptr;
-  m_smoothLastPoints.clear();
-  m_smoothSpent = 0.0;
   // TODO: getApplication()->editImageOrSpline();
   m_selectType.setValue(::to_wstring(CPSelectionType.getValue()));
   m_autoSelectDrawing.setValue(AutoSelectDrawing ? 1 : 0);
