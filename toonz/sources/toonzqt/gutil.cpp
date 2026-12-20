@@ -345,14 +345,13 @@ QPixmap expandPixmap(const QPixmap &pixmap, const QSize &expandSize,
 
 //-----------------------------------------------------------------------------
 
-QIcon createQIcon(const QString &iconName, bool isForMenuItem, qreal dpr,
-                  QSize newSize) {
+QIcon createQIcon(const QString &iconName, bool isForMenuItem) {
   if (iconName.isEmpty() || !ThemeManager::getInstance().hasIcon(iconName)) {
     // qWarning() << "No icon with name " << iconName << " exists.";
     return QIcon();
   }
 
-  return QIcon(new SvgIconEngine(iconName, isForMenuItem, dpr, newSize));
+  return QIcon(new SvgIconEngine(iconName, isForMenuItem));
 }
 
 //-----------------------------------------------------------------------------
@@ -990,13 +989,10 @@ bool ThemeManager::isMenuIcon(const QString &iconName) const {
 //-----------------------------------------------------------------------------
 
 // Regular icon
-SvgIconEngine::SvgIconEngine(const QString &iconName, bool isForMenuItem,
-                             qreal dpr, QSize newSize)
+SvgIconEngine::SvgIconEngine(const QString &iconName, bool isForMenuItem)
     : m_iconName(iconName)
     , m_isForMenuItem(isForMenuItem)
-    , m_isTemporaryCommandIcon(false)
-    , m_dpr(dpr > 0.0 ? dpr : getHighestDevicePixelRatio())
-    , m_iconSize(newSize) {
+    , m_isTemporaryCommandIcon(false) {
   ThemeManager &tm = ThemeManager::getInstance();
 
   m_isMenuIcon = tm.isMenuIcon(iconName);
@@ -1016,11 +1012,8 @@ SvgIconEngine::SvgIconEngine(const QString &commandName, const QImage image)
 //-----------------------------------------------------------------------------
 
 QIconEngine *SvgIconEngine::clone() const {
-  if (!m_iconName.isEmpty()) {  // Regular icon
-    return new SvgIconEngine(m_iconName, m_isForMenuItem, m_dpr, m_iconSize);
-  } else {  // For temporary command icon images
-    return new SvgIconEngine(m_iconName, m_image);
-  }
+  if (m_isTemporaryCommandIcon) return new SvgIconEngine(m_iconName, m_image);
+  return new SvgIconEngine(m_iconName, m_isForMenuItem);
 }
 
 //-----------------------------------------------------------------------------
@@ -1087,27 +1080,10 @@ void SvgIconEngine::paint(QPainter *painter, const QRect &rect,
                           QIcon::Mode mode, QIcon::State state) {
   if (!painter || rect.isEmpty()) return;
 
-  ThemeManager &tm = ThemeManager::getInstance();
-
-  qreal dpr = painter->device()->devicePixelRatioF();
-
-  QPixmap pm = pixmap(rect.size() * dpr, mode, state);
-  if (!pm.isNull()) {
-    //! Don't set SmoothPixmapTransform otherwise at 1x pixmaps will look blurry
-
-    pm.setDevicePixelRatio(dpr);
-
-    // Calculate the target rect to maintain aspect ratio
-    QSize pmSize     = pm.size() / dpr;  // Logical size of the pixmap
-    QSize scaledSize = pmSize.scaled(rect.size(), Qt::KeepAspectRatio);
-
-    // Center scaled pixmap within rect
-    int x = rect.x() + (rect.width() - scaledSize.width()) / 2;
-    int y = rect.y() + (rect.height() - scaledSize.height()) / 2;
-    QRect targetRect(QPoint(x, y), scaledSize);
-
-    painter->drawPixmap(targetRect, pm);
-  }
+  qreal dpr  = painter->device()->devicePixelRatioF();
+  QPixmap pm = scaledPixmap(rect.size() * dpr, dpr, mode, state);
+  // The pixmap fills the rect, so it is drawn at its own size.
+  if (!pm.isNull()) painter->drawPixmap(rect.topLeft(), pm);
 }
 
 //-----------------------------------------------------------------------------
@@ -1151,84 +1127,85 @@ QPixmap SvgIconEngine::loadPixmap(const QString &iconName, QIcon::Mode mode,
 
 //-----------------------------------------------------------------------------
 
+// Qt asks for a ratio of 1 here; see virtual_hook() for other ratios.
 QPixmap SvgIconEngine::pixmap(const QSize &size, QIcon::Mode mode,
                               QIcon::State state) {
-  qreal dpr         = m_dpr;
-  QSize requestSize = !m_iconSize.isEmpty() ? (m_iconSize * m_dpr) : size;
+  return scaledPixmap(size, 1.0, mode, state);
+}
 
-  // Early out for hidden menu icons
-  bool hideIcon = shouldHideIcon(m_isForMenuItem);
-  if (hideIcon && size == QSize(16 * dpr, 16 * dpr)) {
-    static QPixmap emptyPm(size);
+//-----------------------------------------------------------------------------
+
+// Qt 5 sends requests for ratios above 1 through this hook, together with the
+// ratio of the window the icon is drawn in (or the application's highest
+// ratio when there is no window).
+void SvgIconEngine::virtual_hook(int id, void *data) {
+  if (id == QIconEngine::ScaledPixmapHook) {
+    auto *arg   = static_cast<QIconEngine::ScaledPixmapArgument *>(data);
+    arg->pixmap = scaledPixmap(arg->size, arg->scale, arg->mode, arg->state);
+    return;
+  }
+  QIconEngine::virtual_hook(id, data);
+}
+
+//-----------------------------------------------------------------------------
+
+QPixmap SvgIconEngine::scaledPixmap(const QSize &deviceSize, qreal dpr,
+                                    QIcon::Mode mode, QIcon::State state) {
+  if (deviceSize.isEmpty() || dpr <= 0.0) return QPixmap();
+
+  // Layout decisions use the logical size: the same pixel size is a different
+  // logical size at another ratio (20px is 16 at 1.25 but 20 at 1.0).
+  const QSize logicalSize(qRound(deviceSize.width() / dpr),
+                          qRound(deviceSize.height() / dpr));
+  const bool isMenuSize    = logicalSize == QSize(16, 16);
+  const bool isToolbarSize = logicalSize == QSize(20, 20);
+
+  // Hidden menu icons
+  if (isMenuSize && shouldHideIcon(m_isForMenuItem)) {
+    QPixmap emptyPm(deviceSize);
     emptyPm.fill(Qt::transparent);
+    emptyPm.setDevicePixelRatio(dpr);
     return emptyPm;
   }
 
-  // Generate cache key
-  // The ratio is part of the key: the same pixel size means a different
-  // logical size at another ratio (e.g. 24px is 24 at 1.0 but 16 at 1.5).
-  QString cacheKey = generateCacheKey(m_iconName, requestSize, mode, state) +
+  // Temporary command icons are shown in toolbars only
+  if (m_isTemporaryCommandIcon && isMenuSize) return QPixmap();
+
+  QString cacheKey = generateCacheKey(m_iconName, deviceSize, mode, state) +
                      QString("@%1").arg(dpr);
   if (m_isTemporaryCommandIcon) cacheKey += "_cmdNameIcon";
-  // Check cache for pixmap
-  QPixmap cachedPm = getFromPixmapCache(cacheKey);
-  if (!cachedPm.isNull()) return cachedPm;
-
-  // --------------------------------------------------------------------------
-  // NOT FOUND: RENDER NEW PIXMAPS
-  // --------------------------------------------------------------------------
-
-  ThemeManager &tm = ThemeManager::getInstance();
+  QPixmap pm = getFromPixmapCache(cacheKey);
+  if (!pm.isNull()) return pm;
 
   // Determine icon theme color
   QColor color =
       m_isColored ? QColor() : getThemeColor(m_iconName, mode, state);
 
-  // Get base icon size
-  QSize baseIconLogicalSize  = tm.getIconSize(m_iconName);
-  QSize baseIconPhysicalSize = baseIconLogicalSize * dpr;
-  // Menu and Toolbar size
-  QSize menuIconPhysicalSize(16 * dpr, 16 * dpr);
-  QSize toolbarIconPhysicalSize = getBestToolbarSizeByDpr(size);
-
-  QPixmap renderedPm;
-
-  //---------- Temporary command icons by name abbreviation
-  if (m_isTemporaryCommandIcon && size != menuIconPhysicalSize) {
+  if (m_isTemporaryCommandIcon) {
     QImage adjusted = adjustImageOpacity(colorizeBlackPixels(m_image, color),
                                          getOpacityForModeState(mode, state));
-    // Scale to physical size
-    renderedPm = QPixmap::fromImage(adjusted).scaled(
-        requestSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-  }
+    pm = QPixmap::fromImage(adjusted).scaled(deviceSize, Qt::KeepAspectRatio,
+                                             Qt::SmoothTransformation);
+  } else {
+    // Fit the icon into the request keeping its aspect ratio. A menu icon
+    // shown at toolbar size keeps its own size, centered.
+    QSize iconSize = ThemeManager::getInstance().getIconSize(m_iconName);
+    QSize boxSize =
+        (m_isMenuIcon && isToolbarSize) ? iconSize * dpr : deviceSize;
+    QSize renderSize = iconSize.isEmpty()
+                           ? boxSize
+                           : iconSize.scaled(boxSize, Qt::KeepAspectRatio);
 
-  //---------- Menu command icons (toolbar-sized request but is a menu icon)
-  else if (requestSize == toolbarIconPhysicalSize && m_isMenuIcon) {
-    QPixmap loadedPm =
-        loadPixmap(m_iconName, mode, state, baseIconPhysicalSize, color)
-            .scaled(toolbarIconPhysicalSize * 0.8, Qt::KeepAspectRatio,
-                    Qt::SmoothTransformation);
+    QPixmap loadedPm = loadPixmap(m_iconName, mode, state, renderSize, color);
+    if (loadedPm.isNull()) return QPixmap();
     loadedPm.setDevicePixelRatio(dpr);
-    renderedPm = expandPixmap(loadedPm, requestSize);
+    pm = expandPixmap(loadedPm, deviceSize);
   }
 
-  //---------- Regular icons
-  else {
-    // Maintain aspect ratio
-    QSize adjustedSize =
-        baseIconPhysicalSize.scaled(requestSize, Qt::KeepAspectRatio);
-
-    QPixmap loadedPm = loadPixmap(m_iconName, mode, state, adjustedSize, color);
-    loadedPm.setDevicePixelRatio(dpr);
-    renderedPm = expandPixmap(loadedPm.scaled(requestSize, Qt::KeepAspectRatio,
-                                              Qt::SmoothTransformation),
-                              requestSize);
-  }
-
-  renderedPm.setDevicePixelRatio(dpr);
-  addToPixmapCache(cacheKey, renderedPm);
-
-  return getFromPixmapCache(cacheKey);
+  if (pm.isNull()) return QPixmap();
+  pm.setDevicePixelRatio(dpr);
+  addToPixmapCache(cacheKey, pm);
+  return pm;
 }
 
 //-----------------------------------------------------------------------------
@@ -1245,38 +1222,4 @@ bool SvgIconEngine::shouldHideIcon(bool isForMenuItem) {
 #else
   return false;
 #endif
-}
-
-//-----------------------------------------------------------------------------
-
-// Compares requestedSize to toolbar icon size checking for the best match
-// scaling by each unique DPR on the system.
-QSize SvgIconEngine::getBestToolbarSizeByDpr(const QSize &requestedSize) {
-  //! This function should be removed when SvgIconEngine gets widget DPR
-
-  const auto screens = QGuiApplication::screens();
-  if (screens.isEmpty()) return QSize(20, 20);
-
-  // Lambda to compute the difference between two sizes
-  auto diff = [&requestedSize](const QSize &size) {
-    return std::abs(size.width() - requestedSize.width()) +
-           std::abs(size.height() - requestedSize.height());
-  };
-
-  // Initialize with the first screen's scaled size
-  QSize bestSize =
-      (QSizeF(20, 20) * screens.first()->devicePixelRatio()).toSize();
-  int bestDiff = diff(bestSize);
-
-  // Iterate through all screens to find the size with the smallest difference
-  for (const QScreen *screen : screens) {
-    QSize size      = (QSizeF(20, 20) * screen->devicePixelRatio()).toSize();
-    int currentDiff = diff(size);
-    if (currentDiff < bestDiff) {
-      bestSize = size;
-      bestDiff = currentDiff;
-    }
-  }
-
-  return bestSize;
 }

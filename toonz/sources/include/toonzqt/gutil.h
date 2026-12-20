@@ -146,8 +146,7 @@ QPixmap DVAPI expandPixmap(const QPixmap &pixmap,
 
 //-----------------------------------------------------------------------------
 
-QIcon DVAPI createQIcon(const QString &iconName, bool isForMenuItem = false,
-                        qreal dpr = 0.0, QSize newSize = QSize());
+QIcon DVAPI createQIcon(const QString &iconName, bool isForMenuItem = false);
 QIcon DVAPI createQIconPNG(const char *iconPNGName);
 QIcon DVAPI createQIconOnOffPNG(const char *iconPNGName, bool withOver = true);
 QIcon DVAPI createTemporaryIconFromName(const char *commandName);
@@ -376,8 +375,7 @@ QString DVAPI generateCacheKey(const QString &keyName, const QSize &size,
 class DVAPI SvgIconEngine : public QIconEngine {
 public:
   // Constructors
-  SvgIconEngine(const QString &iconName, bool isForMenuItem = false,
-                qreal dpr = 0.0, QSize newSize = QSize());
+  SvgIconEngine(const QString &iconName, bool isForMenuItem = false);
   SvgIconEngine(const QString &commandName, const QImage image);
 
   // Cloning
@@ -386,16 +384,21 @@ public:
   // Core Functionality
   void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode,
              QIcon::State state) override;
+  // Qt calls pixmap() only for a ratio of 1; other ratios arrive through
+  // virtual_hook() (QIconEngine::ScaledPixmapHook).
   QPixmap pixmap(const QSize &size, QIcon::Mode mode,
                  QIcon::State state) override;
+  void virtual_hook(int id, void *data) override;
+  // Returns a pixmap of deviceSize pixels for display at ratio dpr, with its
+  // devicePixelRatio set to dpr.
+  QPixmap scaledPixmap(const QSize &deviceSize, qreal dpr, QIcon::Mode mode,
+                       QIcon::State state);
   QColor getThemeColor(const QString &iconName, QIcon::Mode mode,
                        QIcon::State state);
 
 private:
   // Icon Properties
   QString m_iconName;  // Icon base name
-  QSize m_iconSize;    // Requested icon size
-  qreal m_dpr;         // Device pixel ratio
 
   // Icon Type Flags
   bool m_isForMenuItem;  // If intended for menus
@@ -415,7 +418,6 @@ private:
                      QIcon::State state = QIcon::Off,
                      QSize physicalSize = QSize(), QColor color = QColor());
   bool shouldHideIcon(bool isForMenuItem);
-  QSize getBestToolbarSizeByDpr(const QSize &requestedSize);
 };
 
 //-----------------------------------------------------------------------------
