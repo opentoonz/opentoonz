@@ -291,8 +291,9 @@ QString ControlPointEditorTool::smoothSelectedStroke() {
   for (const auto &p : result.points)
     replacement.emplace_back(p[0], p[1], p[2]);
 
+  // Smooth changes the point count, so undo/redo must drop stale indices.
   auto undo =
-      std::make_unique<UndoControlPointEditor>(level, getCurrentFid(), false);
+      std::make_unique<UndoControlPointEditor>(level, getCurrentFid(), true);
   undo->addOldStroke(index, vi->getVIStroke(index));
   TStroke previous(*stroke);
   stroke->reshape(replacement.data(), static_cast<int>(replacement.size()));
