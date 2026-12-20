@@ -31,7 +31,7 @@
 
 #if defined(LINUX) || defined(FREEBSD)
 #include <QGuiApplication>
-#elif !defined(_WIN32) && !defined(MACOSX)
+#elif !defined(_WIN32)
 #include <QCoreApplication>
 #endif
 
@@ -459,7 +459,7 @@ void convert(const TFilePath &source, const TFilePath &dest,
 int main(int argc, char *argv[]) {
 #if defined(LINUX) || defined(FREEBSD)
   QGuiApplication app(argc, argv);
-#elif !defined(_WIN32) && !defined(MACOSX)
+#elif !defined(_WIN32)
   // initUserStuffDir() needs applicationDirPath(), so an instance must exist.
   // QCoreApplication needs no display, unlike QGuiApplication.
   QCoreApplication app(argc, argv);

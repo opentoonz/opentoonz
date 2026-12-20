@@ -415,10 +415,11 @@ elseif(BUILD_ENV_APPLE)
     set(PNG_LIB ${PNG_LIBRARY})
     find_package(GLEW)
 
-    find_package(SuperLU REQUIRED)
-    set(SUPERLU_INCLUDE_DIR ${SUPERLU_INCLUDE_DIR}/superlu)
-    set(SUPERLU_LIB ${SUPERLU_LIBRARY})
-    message("SuperLU:" ${SUPERLU_INCLUDE_DIR})
+    if(WITH_SYSTEM_SUPERLU)
+        include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/UseMacOSSystemSuperLU.cmake")
+    else()
+        include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/BuildBundledSuperLU.cmake")
+    endif()
 
     find_package(JPEG REQUIRED)
 

@@ -16,6 +16,8 @@
  */
 #include "slu_Cnames.h"
 
+extern int xerbla_(char *, int *);
+
 /*! \brief
 
  <pre>

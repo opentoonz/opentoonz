@@ -1,8 +1,12 @@
 
 
 extern "C" {
+#ifdef TENTOONZ_SYSTEM_SUPERLU_HEADER
+#include TENTOONZ_SYSTEM_SUPERLU_HEADER
+#else
 #include <slu_ddefs.h>
 #include <slu_util.h>
+#endif
 }
 
 #include <algorithm>
