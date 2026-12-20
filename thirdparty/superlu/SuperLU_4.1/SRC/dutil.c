@@ -18,6 +18,9 @@
  * Permission to modify the code and to distribute modified code is
  * granted, provided the above notices are retained, and a notice that
  * the code was modified is included with the above copyright notice.
+ *
+ * Modified in the OpenToonz/Tentoonz distribution:
+ * Declare the existing return type of print_double_vec explicitly.
  * </pre>
  */
 
@@ -461,7 +464,7 @@ dPrintPerf(SuperMatrix *L, SuperMatrix *U, mem_usage_t *mem_usage,
 
 
 
-print_double_vec(char *what, int n, double *vec)
+int print_double_vec(char *what, int n, double *vec)
 {
     int i;
     printf("%s: n %d\n", what, n);

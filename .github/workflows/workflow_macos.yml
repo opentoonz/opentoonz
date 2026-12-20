@@ -1,8 +1,8 @@
 name: MacOS Build
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
-  cancel-in-progress: ${{ github.head_ref != '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 on:
   push:
@@ -21,19 +21,34 @@ on:
       - '!doc/**'
       - '!**/.github/**'
       - '.github/workflows/workflow_macos.yml'
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macOS runner image'
+        required: false
+        default: 'macos-26'
+        type: choice
+        options:
+          - macos-26
+          - macos-15
 
 jobs:
   macOS:
     timeout-minutes: 180 # Stop job if it exceeds expected build time
     # Homebrew no longer provides current bottles for macos-15-intel.
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@v6
 
+      - name: Test macOS runtime relocation
+        run: node ci/macos/bundle-linkage.test.cjs
+
       - name: Install libraries
         id: libraries
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
+        timeout-minutes: 25
         run: |
           set -o pipefail
           log=$(mktemp "$RUNNER_TEMP/brew.XXXXXX")
@@ -45,7 +60,7 @@ jobs:
               return 0
             fi
             for attempt in 1 2 3; do
-              if brew install "$pkg" 2>&1 | tee "$log"; then
+              if brew install --force-bottle "$pkg" 2>&1 | tee "$log"; then
                 return 0
               fi
               if [[ $attempt == 3 ]] || ! grep -Eqi 'download failed|failed to download|curl: [(]|connection reset' "$log"; then
@@ -56,7 +71,7 @@ jobs:
             done
           }
 
-          for pkg in automake pkg-config glew lz4 libjpeg libpng lzo boost libusb libmypaint jpeg-turbo ninja opencv@4 openjph openexr superlu qt@5; do
+          for pkg in automake pkg-config glew lz4 libjpeg libpng lzo boost libusb libmypaint jpeg-turbo ninja opencv@4 openjph openexr qt@5; do
             if [[ $pkg == qt@5 ]]; then
               brew list --formula | grep '^qt' | grep -v '@5' | xargs -n1 brew unlink || true
             fi
@@ -68,6 +83,8 @@ jobs:
             echo "$pkg took $((SECONDS - start))s"
           done
 
+          brew linkage --test qt@5 opencv@4 openexr openjph libmypaint openblas
+
           # An unavailable compiler cache must not prevent a normal build.
           if command -v ccache >/dev/null || install_package ccache; then
             echo "launcher=ccache" >> "$GITHUB_OUTPUT"
@@ -78,19 +95,21 @@ jobs:
           brew unlink qt@5 || true
           brew link qt@5 || true
           echo "QT_PREFIX=$(brew --prefix qt@5)" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
 
       - name: Set up cache
         if: steps.libraries.outputs.launcher
         run: |
-          mkdir -p ~/.ccache
+          mkdir -p "$CCACHE_DIR"
       - uses: actions/cache@v5
         if: steps.libraries.outputs.launcher
         with:
-          path: ~/.ccache
+          path: ${{ runner.temp }}/ccache
           key: ${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build libtiff
+        timeout-minutes: 10
         run: |
           cd thirdparty/tiff-4.0.3
           # The bundled config.sub predates Apple Silicon.
@@ -98,28 +117,60 @@ jobs:
           CFLAGS='-fPIC' CXXFLAGS='-fPIC' ./configure --disable-lzma
           make -j $(sysctl -n hw.ncpu)
       - name: Build
+        timeout-minutes: 90
         run: |
           export PKG_CONFIG_PATH="$(brew --prefix jpeg-turbo)/lib/pkgconfig:$PKG_CONFIG_PATH"
           cd toonz
           rm -rf build
           mkdir -p build
           cd build
-          SUPERLU_LIB="$(brew --prefix superlu)/lib/libsuperlu.dylib"
-          lipo "$SUPERLU_LIB" -verify_arch "$(uname -m)"
           cmake ../sources -G Ninja \
             -DCMAKE_CXX_COMPILER_LAUNCHER="${{ steps.libraries.outputs.launcher }}" \
             -DQT_PATH=$QT_PREFIX/lib \
             -DQt5_DIR=$QT_PREFIX/lib/cmake/Qt5 \
             -DCMAKE_PREFIX_PATH="$QT_PREFIX/lib/cmake/Qt5;$(brew --prefix)" \
             -DOpenCV_DIR=$(brew --prefix opencv@4)/lib/cmake/opencv4 \
-            -DWITH_SYSTEM_SUPERLU=ON \
-            -DSUPERLU_LIBRARY="$SUPERLU_LIB" \
-            -DWITH_TRANSLATION=OFF
+            -DWITH_TRANSLATION=OFF \
+            -DWITH_SYSTEM_SUPERLU=OFF \
+            -DCMAKE_OSX_ARCHITECTURES="$(uname -m)"
+          ninja superlu_smoke
+          members=$(ar -t superlu/libtentoonz_superlu.a)
+          symbols=$(nm superlu/libtentoonz_superlu.a)
+          if grep -Ei 'mc64|dgsisx|dldperm' <<< "$members"$'\n'"$symbols"; then
+            echo "::error::The bundled SuperLU archive contains the excluded MC64 solver path"
+            exit 1
+          fi
+          lipo -info superlu/libtentoonz_superlu.a
+          lipo superlu/libtentoonz_superlu.a -verify_arch "$(uname -m)"
+          lipo -info superlu/superlu_smoke
+          lipo superlu/superlu_smoke -verify_arch "$(uname -m)"
+          otool -L superlu/superlu_smoke
+          perl -e 'alarm 60; exec @ARGV' ./superlu/superlu_smoke
           ninja -j $(sysctl -n hw.ncpu)
+          if [[ "${{ steps.libraries.outputs.launcher }}" == "ccache" ]]; then
+            ccache -s
+          fi
+          lipo -info tnzext/libtnzext.dylib
+          lipo tnzext/libtnzext.dylib -verify_arch "$(uname -m)"
       - name: Introduce Libraries and Stuff
+        timeout-minutes: 15
         run: |
           cd toonz/build/toonz
-          cp -pr ../../../stuff OpenToonz.app/portablestuff
+          ditto ../../../stuff OpenToonz.app/Contents/Resources/stuff
+          cp ../../../LICENSE.txt OpenToonz.app/Contents/Resources/licenses/OpenToonz-LICENSE.txt
+          # Preserve the native inputs to the version/UUID comparison before Qt edits them.
+          opencv_gapi="$(brew --prefix opencv@4)/lib/libopencv_gapi.dylib"
+          stdfx=OpenToonz.app/Contents/MacOS/libtnzstdfx.dylib
+          arch="$(uname -m)"
+          echo "OpenCV provider and consumer before macdeployqt"
+          lipo -info "$opencv_gapi"
+          lipo "$opencv_gapi" -verify_arch "$arch"
+          otool -arch "$arch" -D "$opencv_gapi"
+          otool -arch "$arch" -L "$opencv_gapi"
+          dwarfdump --uuid "$opencv_gapi"
+          lipo -info "$stdfx"
+          otool -arch "$arch" -L "$stdfx"
+          dwarfdump --uuid "$stdfx"
           "$QT_PREFIX/bin/macdeployqt" OpenToonz.app -verbose=0 -always-overwrite \
             -executable=OpenToonz.app/Contents/MacOS/lzocompress \
             -executable=OpenToonz.app/Contents/MacOS/lzodecompress \
@@ -128,87 +179,31 @@ jobs:
             -executable=OpenToonz.app/Contents/MacOS/tconverter \
             -executable=OpenToonz.app/Contents/MacOS/tfarmcontroller \
             -executable=OpenToonz.app/Contents/MacOS/tfarmserver
-      - name: Bundle Homebrew libraries
+          echo "OpenCV consumer after macdeployqt"
+          lipo "$stdfx" -verify_arch "$arch"
+          otool -arch "$arch" -L "$stdfx"
+          dwarfdump --uuid "$stdfx"
+      - name: Relocate macOS runtime dependencies
+        timeout-minutes: 15
         run: |
-          set -o pipefail
-          PREFIX=$(brew --prefix)
-          cd toonz/build/toonz/OpenToonz.app/Contents
-          WORK=$(mktemp -d "$RUNNER_TEMP/bundle.XXXXXX")
-          trap 'rm -rf "$WORK"' EXIT
-
-          # Keep framework-relative paths intact when checking Qt references.
-          scan_refs() {
-            for f in Frameworks/*.dylib MacOS/*; do
-              otool -L "$f" | awk 'NR>1 {print $1}'
-            done | awk -v prefix="$PREFIX/" 'index($0,prefix)==1 || /^@rpath\//' | sort -u
-          }
-
-          while true; do
-            scan_refs > "$WORK/refs"
-            copied=0
-            while read -r ref; do
-              name=${ref##*/}
-              [[ -e "Frameworks/$name" || -e "Frameworks/${ref#@rpath/}" ]] && continue
-              src=$ref
-              if [[ $ref == @rpath/* ]]; then
-                # Homebrew keeps GCC runtime dylibs below lib/gcc/current or a version directory.
-                for candidate in "$PREFIX/lib/$name" "$PREFIX"/opt/*/lib/"$name" \
-                                 "$PREFIX/opt/gcc/lib/gcc/current/$name" \
-                                 "$PREFIX"/opt/gcc*/lib/gcc/*/"$name"; do
-                  if [[ -f "$candidate" ]]; then
-                    src=$candidate
-                    break
-                  fi
-                done
-              fi
-              [[ -f "$src" ]] || continue
-              echo "Bundling $src"
-              lipo "$src" -verify_arch "$(uname -m)"
-              cp -L "$src" "Frameworks/$name"
-              chmod u+w "Frameworks/$name"
-              install_name_tool -id "@executable_path/../Frameworks/$name" "Frameworks/$name"
-              copied=1
-            done < "$WORK/refs"
-            [[ $copied == 0 ]] && break
-          done
-
-          # The final pass includes dependencies of every newly copied library.
-          missing=0
-          while read -r ref; do
-            if [[ ! -e "Frameworks/${ref##*/}" && ! -e "Frameworks/${ref#@rpath/}" ]]; then
-              echo "::error::Missing library $ref"
-              missing=1
-            fi
-          done < "$WORK/refs"
-          exit "$missing"
-      - name: Modify Library Paths
+          node ci/macos/bundle-linkage.cjs relocate \
+            toonz/build/toonz/OpenToonz.app "$(uname -m)" "$(brew --prefix)"
+      - name: Create and verify the macOS disk image
+        id: package
+        timeout-minutes: 25
         run: |
-          cd toonz/build/toonz/OpenToonz.app/Contents/Frameworks
-          for TARGETLIB in *.dylib; do
-            otool -L "$TARGETLIB" | grep ".dylib" | grep -v "$TARGETLIB" | grep -v "@executable_path/../Frameworks" | awk '{print $1}' | while read -r FROMPATH; do
-              LIBNAME=$(basename "$FROMPATH")
-              if [[ -e ./$LIBNAME ]]; then
-                install_name_tool -change "$FROMPATH" "@executable_path/../Frameworks/$LIBNAME" "$TARGETLIB"
-              fi
-            done
-          done
-      - name: Create Artifact
-        run: |
-          cd toonz/build/toonz
-          echo "Creating DMG..."
-          ATTEMPT=1
-          until "$QT_PREFIX/bin/macdeployqt" OpenToonz.app -dmg -verbose=0 && [ -f OpenToonz.dmg ]; do
-            echo "Attempt $ATTEMPT failed to build DMG."
-            if [ $ATTEMPT -eq 10 ]; then
-              echo ">>> DMG file creation failed after 10 attempts. Aborting!"
-              exit 1
-            fi
-            ATTEMPT=$((ATTEMPT + 1))
-            echo "Retrying in 5 seconds..."
-            sleep 5
-          done
-          echo "DMG created successfully."
+          bash ci/macos/package-dmg.sh
+          if [[ -f toonz/build/toonz/OpenToonz.app/Contents/Resources/licenses/Homebrew-GCC/inventory.json ]]; then
+            echo "contains_gcc_runtime=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Verified DMG retained on the runner pending GCC corresponding-source and redistribution review"
+          fi
+          if [[ -f toonz/build/toonz/OpenToonz.app/Contents/Resources/Homebrew-recovered-dependencies.json ]]; then
+            echo "contains_recovered_homebrew_runtime=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Verified DMG retained on the runner pending recovered Homebrew runtime licensing review"
+          fi
       - uses: actions/upload-artifact@v6
+        if: success() && steps.package.outputs.contains_gcc_runtime != 'true' && steps.package.outputs.contains_recovered_homebrew_runtime != 'true'
         with:
           name: Opentoonz-${{ runner.os }}-${{ github.sha }}
           path: toonz/build/toonz/OpenToonz.dmg
+          if-no-files-found: error

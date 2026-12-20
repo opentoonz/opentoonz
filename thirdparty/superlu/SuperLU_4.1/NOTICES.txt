@@ -1,0 +1,53 @@
+Additional notices for bundled SuperLU 4.1
+
+COLAMD/SYMAMD 2.3 (September 8, 2003)
+Stefan I. Larimore and Timothy A. Davis, University of Florida
+Source: SRC/colamd.c in the SuperLU 4.1 source tree.
+
+Copyright (c) 1998-2003 by the University of Florida.
+All Rights Reserved.
+
+THIS MATERIAL IS PROVIDED AS IS, WITH ABSOLUTELY NO WARRANTY
+EXPRESSED OR IMPLIED.  ANY USE IS AT YOUR OWN RISK.
+
+Permission is hereby granted to use, copy, modify, and/or distribute
+this program, provided that the Copyright, this License, and the
+Availability of the original version is retained on all copies and made
+accessible to the end-user of any code or package that includes COLAMD
+or any modified version of COLAMD.
+
+The colamd/symamd library is available at
+
+    http://www.cise.ufl.edu/research/sparse/colamd/
+
+This is the http://www.cise.ufl.edu/research/sparse/colamd/colamd.c
+file.  It requires the colamd.h file.  It is required by the colamdmex.c
+and symamdmex.c files, for the MATLAB interface to colamd and symamd.
+
+See the ChangeLog file for changes since Version 1.0.
+
+The source shipped with Tentoonz is available at:
+https://github.com/rtravel604-art/Tentoonz/blob/3aeff2254ca939c93de06fb8a60b64bb9a98ed9e/thirdparty/superlu/SuperLU_4.1/SRC/colamd.c
+
+Xerox-derived SuperLU routines
+
+Copyright (c) 1994 by Xerox Corporation.  All rights reserved.
+
+THIS MATERIAL IS PROVIDED AS IS, WITH ABSOLUTELY NO WARRANTY
+EXPRESSED OR IMPLIED.  ANY USE IS AT YOUR OWN RISK.
+
+Permission is hereby granted to use or copy this program for any
+purpose, provided the above notices are retained on all copies.
+Permission to modify the code and to distribute modified code is
+granted, provided the above notices are retained, and a notice that
+the code was modified is included with the above copyright notice.
+
+Modified in the OpenToonz/Tentoonz distribution:
+
+- dgstrf.c: Use initialized per-call factorization state instead of
+  shared static state.
+- dcolumn_dfs.c: Read the supernode limit per call to avoid
+  unsynchronized initialization.
+- dpanel_bmod.c: Read panel tuning values per call to avoid
+  unsynchronized initialization.
+- dutil.c: Declare the existing return type of print_double_vec explicitly.

@@ -18,6 +18,9 @@
  * Permission to modify the code and to distribute modified code is
  * granted, provided the above notices are retained, and a notice that
  * the code was modified is included with the above copyright notice.
+ *
+ * Modified in the OpenToonz/Tentoonz distribution:
+ * Read panel tuning values per call to avoid unsynchronized initialization.
  * </pre>
  */
 /*
@@ -103,7 +106,8 @@ dpanel_bmod (
     double      one = 1.0;
     register int ldaTmp;
     register int r_ind, r_hi;
-    static   int first = 1, maxsuper, rowblk, colblk;
+    const int maxsuper = SUPERLU_MAX(sp_ienv(3), sp_ienv(7));
+    const int rowblk = sp_ienv(4), colblk = sp_ienv(5);
     flops_t  *ops = stat->ops;
     
     xsup    = Glu->xsup;
@@ -113,12 +117,6 @@ dpanel_bmod (
     lusup   = Glu->lusup;
     xlusup  = Glu->xlusup;
     
-    if ( first ) {
-	maxsuper = SUPERLU_MAX( sp_ienv(3), sp_ienv(7) );
-	rowblk   = sp_ienv(4);
-	colblk   = sp_ienv(5);
-	first = 0;
-    }
     ldaTmp = maxsuper + rowblk;
 
     /* 

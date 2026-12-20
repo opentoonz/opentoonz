@@ -18,6 +18,9 @@
  * Permission to modify the code and to distribute modified code is
  * granted, provided the above notices are retained, and a notice that
  * the code was modified is included with the above copyright notice.
+ *
+ * Modified in the OpenToonz/Tentoonz distribution:
+ * Read the supernode limit per call to avoid unsynchronized initialization.
  * </pre>
 */
 
@@ -91,7 +94,7 @@ dcolumn_dfs(
     int     mem_error;
     int     *xsup, *supno, *lsub, *xlsub;
     int     nzlmax;
-    static  int  first = 1, maxsuper;
+    const int maxsuper = sp_ienv(3);
     
     xsup    = Glu->xsup;
     supno   = Glu->supno;
@@ -99,10 +102,6 @@ dcolumn_dfs(
     xlsub   = Glu->xlsub;
     nzlmax  = Glu->nzlmax;
 
-    if ( first ) {
-	maxsuper = sp_ienv(3);
-	first = 0;
-    }
     jcolp1  = jcol + 1;
     jcolm1  = jcol - 1;
     nsuper  = supno[jcol];

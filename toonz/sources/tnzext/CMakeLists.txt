@@ -95,12 +95,12 @@ if(BUILD_ENV_APPLE)
     find_library(ACCE_LIB Accelerate)
 endif()
 
-if(BUILD_ENV_MSVC OR (BUILD_ENV_APPLE AND NOT WITH_SYSTEM_SUPERLU))
+if(BUILD_ENV_MSVC)
     include_directories(
         SYSTEM
         ${SDKROOT}/superlu/SuperLU_4.1/SRC
     )
-else()
+elseif(NOT BUILD_ENV_APPLE)
     include_directories(
         SYSTEM
         ${SUPERLU_INCLUDE_DIR}
@@ -118,6 +118,12 @@ elseif(BUILD_ENV_APPLE)
         "$<TARGET_FILE:tnzcore>"
         "$<TARGET_FILE:tnzbase>"
     )
+
+    if(WITH_SYSTEM_SUPERLU)
+        # Select the probed header even if another dependency exposes SuperLU.
+        target_compile_definitions(tnzext PRIVATE
+            TENTOONZ_SYSTEM_SUPERLU_HEADER="${TENTOONZ_SYSTEM_SUPERLU_HEADERS}/slu_ddefs.h")
+    endif()
 
     target_link_libraries(tnzext
         Qt5::Core Qt5::Gui Qt5::OpenGL Qt5::Network
