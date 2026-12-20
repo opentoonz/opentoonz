@@ -579,6 +579,9 @@ public:
   int getGuidedDrawingType() { return getIntValue(guidedDrawingType); }
   bool getGuidedAutoInbetween() { return getBoolValue(guidedAutoInbetween); }
   int getGuidedInterpolation() { return getIntValue(guidedInterpolationType); }
+  bool getInbetweenRetainConnections() {
+    return getBoolValue(inbetweenRetainConnections);
+  }
 #if defined(MACOSX) && defined(__LP64__)
   int getShmMax() const {
     return getIntValue(shmmax);
