@@ -18,6 +18,7 @@
         <menu title="Project Management">
             <command>MI_NewProject</command>
             <command>MI_ProjectSettings</command>
+            <command>MI_OpenProjectFolder</command>
             <separator/>
             <command>MI_SaveDefaultSettings</command>
         </menu>
