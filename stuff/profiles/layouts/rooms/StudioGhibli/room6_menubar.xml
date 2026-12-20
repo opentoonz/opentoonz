@@ -2,6 +2,7 @@
   <menu title="File">
     <command>MI_NewProject</command>
     <command>MI_ProjectSettings</command>
+    <command>MI_OpenProjectFolder</command>
     <command>MI_SaveDefaultSettings</command>
     <separator/>
     <command>MI_Quit</command>
