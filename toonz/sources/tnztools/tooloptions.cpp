@@ -8,6 +8,7 @@
 #include "tools/toolcommandids.h"
 
 #include "edittool.h"
+#include "controlpointeditortool.h"
 #include "selectiontool.h"
 #include "vectorselectiontool.h"
 #include "rasterselectiontool.h"
@@ -61,6 +62,7 @@
 #include <QComboBox>
 #include <QLabel>
 #include <QPushButton>
+#include <QToolTip>
 #include <QToolButton>
 #include <QResizeEvent>
 #include <QList>
@@ -359,6 +361,19 @@ GenericToolOptionsBox::GenericToolOptionsBox(QWidget *parent, TTool *tool,
   ToolOptionControlBuilder builder(this, tool, pltHandle, toolHandle);
   if (tool && tool->getProperties(propertyGroupIdx))
     tool->getProperties(propertyGroupIdx)->accept(builder);
+
+  if (propertyGroupIdx == 0) {
+    if (auto *cpTool = dynamic_cast<ControlPointEditorTool *>(tool)) {
+      auto *button = new QPushButton(tr("Smooth"), this);
+      button->setToolTip(
+          tr("Reduce redundant control points on the selected vector stroke"));
+      connect(button, &QPushButton::clicked, button, [button, cpTool]() {
+        QToolTip::showText(button->mapToGlobal(QPoint(0, button->height())),
+                           cpTool->smoothSelectedStroke(), button);
+      });
+      m_layout->addWidget(button);
+    }
+  }
 
   m_layout->addStretch(1);
 }

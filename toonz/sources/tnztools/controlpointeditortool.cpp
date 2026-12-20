@@ -1,4 +1,9 @@
 #include "controlpointeditortool.h"
+#include "controlpointsmooth.h"
+#include "tools/strokeselection.h"
+
+#include <memory>
+#include <QMutexLocker>
 
 #include "tundo.h"
 #include "tthreadmessage.h"
@@ -226,6 +231,87 @@ void ControlPointEditorTool::updateTranslation() {
   m_snapSensitivity.setItemUIName(LOW_WSTR, tr("Low"));
   m_snapSensitivity.setItemUIName(MEDIUM_WSTR, tr("Med"));
   m_snapSensitivity.setItemUIName(HIGH_WSTR, tr("High"));
+}
+
+//---------------------------------------------------------------------------
+
+QString ControlPointEditorTool::smoothSelectedStroke() {
+  auto *app = getApplication();
+  if (!isEnabled() || isBusy() || app->getCurrentTool()->getTool() != this ||
+      app->getCurrentObject()->isSpline())
+    return tr("Select an editable vector stroke first.");
+
+  TVectorImageP vi(getImage(false));
+  const int index        = m_controlPointEditorStroke.getStrokeIndex();
+  TXshSimpleLevel *level = app->getCurrentLevel()->getSimpleLevel();
+  StrokeSelection editable;
+  if (!vi || !level || !m_controlPointEditorStroke.matchesImage(vi) ||
+      index < 0 || index >= static_cast<int>(vi->getStrokeCount()) ||
+      !editable.isEditable())
+    return tr("Select an editable vector stroke first.");
+
+  QMutexLocker lock(vi->getMutex());
+  TStroke *stroke = vi->getStroke(index);
+  std::vector<TThickPoint> original;
+  stroke->getControlPoints(original);
+  const bool closed = stroke->isSelfLoop();
+  if (original.size() < 5 || (original.size() - 1) % 4 != 0 ||
+      (original.size() - 1) / 4 + (closed ? 0 : 1) !=
+          static_cast<std::size_t>(
+              m_controlPointEditorStroke.getControlPointCount()))
+    return tr("No further shape-preserving simplification is available.");
+
+  auto samePoint = [](const TThickPoint &a, const TThickPoint &b) {
+    return a.x == b.x && a.y == b.y && a.thick == b.thick;
+  };
+  if (m_smoothStroke != stroke || m_smoothStrokeId != stroke->getId() ||
+      original.size() != m_smoothLastPoints.size() ||
+      !std::equal(original.begin(), original.end(), m_smoothLastPoints.begin(),
+                  samePoint))
+    m_smoothSpent = 0.0;
+
+  std::vector<ControlPointSmooth::Point> points;
+  points.reserve(original.size());
+  for (const auto &p : original) points.push_back({p.x, p.y, p.thick});
+  vi->findRegions();
+  // Avoid approximate edits to filled, closed or interacting geometry.
+  const double limit = !closed && vi->getStrokeCount() == 1 &&
+                               vi->getRegionCount() == 0 &&
+                               ControlPointSmooth::monotone(points)
+                           ? 0.1
+                           : 0.0;
+  auto result        = ControlPointSmooth::simplify(
+             points, closed, std::max(0.0, limit - m_smoothSpent));
+  if (!result.removed ||
+      (limit > 0.0 && !ControlPointSmooth::monotone(result.points)))
+    return tr("No further shape-preserving simplification is available.");
+
+  std::vector<TThickPoint> replacement;
+  replacement.reserve(result.points.size());
+  for (const auto &p : result.points)
+    replacement.emplace_back(p[0], p[1], p[2]);
+
+  // Smooth changes the point count, so undo/redo must drop stale indices.
+  auto undo =
+      std::make_unique<UndoControlPointEditor>(level, getCurrentFid(), true);
+  undo->addOldStroke(index, vi->getVIStroke(index));
+  TStroke previous(*stroke);
+  stroke->reshape(replacement.data(), static_cast<int>(replacement.size()));
+  vi->notifyChangedStrokes(index, &previous);
+  m_smoothStroke   = stroke;
+  m_smoothStrokeId = stroke->getId();
+  m_smoothSpent += result.error;
+  m_smoothLastPoints = std::move(replacement);
+  m_controlPointEditorStroke.refreshAfterSmooth();
+  m_lastPointSelected = -1;
+  m_action            = NONE;
+  lock.unlock();
+  m_selection.selectNone();
+  TUndoManager::manager()->add(undo.release());
+  notifyImageChanged();
+  invalidate();
+  return tr("Removed %1 control point(s).")
+      .arg(static_cast<qulonglong>(result.removed));
 }
 
 //---------------------------------------------------------------------------
@@ -926,6 +1012,9 @@ bool ControlPointEditorTool::onPropertyChanged(std::string propertyName) {
 //---------------------------------------------------------------------------
 
 void ControlPointEditorTool::onActivate() {
+  m_smoothStroke = nullptr;
+  m_smoothLastPoints.clear();
+  m_smoothSpent = 0.0;
   // TODO: getApplication()->editImageOrSpline();
   m_selectType.setValue(::to_wstring(CPSelectionType.getValue()));
   m_autoSelectDrawing.setValue(AutoSelectDrawing ? 1 : 0);

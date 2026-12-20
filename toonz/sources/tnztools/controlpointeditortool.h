@@ -70,6 +70,11 @@ class ControlPointEditorTool final : public TTool {
 
   TUndo* m_undo;
 
+  const TStroke* m_smoothStroke = nullptr;
+  int m_smoothStrokeId          = -1;
+  std::vector<TThickPoint> m_smoothLastPoints;
+  double m_smoothSpent = 0.0;
+
   void selectRegion(TStroke* stroke);
   void startFreehand(const TPointD& pos);
   void freehandDrag(const TPointD& pos);
@@ -96,6 +101,7 @@ public:
   };
 
   void initUndo();
+  QString smoothSelectedStroke();
 
   void getNearestStrokeColumnIndexes(std::vector<int>& indexes, TPointD pos);
 
