@@ -966,7 +966,7 @@ void HexColorNamesEditor::onImport() {
              "format"));
       return;
     }
-  } catch (const TException &e) {
+  } catch (const TException &) {
     DVGui::warning(
         tr("Error importing color names XML:\nThe file may be corrupt or have "
            "invalid format."));

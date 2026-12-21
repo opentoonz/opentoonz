@@ -661,10 +661,17 @@ bool CrashHandler::trigger(const QString reason, bool showDialog) {
   // Get time and build filename
   time_t acc_time;
   time(&acc_time);
-  struct tm *tm = localtime(&acc_time);
-  strftime(dateName, 128, "%Y-%m-%d %H:%M:%S", tm);
-  strftime(fileName, 128, "Crash-%Y%m%d-%H%M%S.log", tm);
-  strftime(dumpName, 128, "Crash-%Y%m%d-%H%M%S.dmp", tm);
+  // Thread-safe conversion into a zeroed local struct, so strftime always
+  // gets valid data even if the conversion fails.
+  struct tm tmLocal = {};
+#ifdef _MSC_VER
+  localtime_s(&tmLocal, &acc_time);
+#else
+  localtime_r(&acc_time, &tmLocal);
+#endif
+  strftime(dateName, 128, "%Y-%m-%d %H:%M:%S", &tmLocal);
+  strftime(fileName, 128, "Crash-%Y%m%d-%H%M%S.log", &tmLocal);
+  strftime(dumpName, 128, "Crash-%Y%m%d-%H%M%S.dmp", &tmLocal);
   TFilePath fpCrsh = ToonzFolder::getCrashReportFolder() + fileName;
   TFilePath fpDump = ToonzFolder::getCrashReportFolder() + dumpName;
 

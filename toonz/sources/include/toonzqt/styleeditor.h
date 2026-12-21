@@ -37,6 +37,9 @@
 #include <QSettings>
 #include <QSplitter>
 
+#include <map>
+#include <typeindex>
+
 #undef DVAPI
 #undef DVVAR
 #ifdef TOONZQT_EXPORTS
@@ -639,15 +642,7 @@ signals:
 
 class CustomStyleChooserPage final : public StyleChooserPage {
 public:
-  CustomStyleChooserPage(StyleEditor *styleEditor, QWidget *parent = 0)
-      : StyleChooserPage(styleEditor, parent) {
-    static const QString filters(
-        "*.pli *.tif *.png *.tga *.tiff *.sgi *.rgb *.pct *.pic *.exr");
-    static CustomStyleManager theManager(
-        "RasterImagePatternStrokeStyle:", "VectorImagePatternStrokeStyle:",
-        TFilePath("custom styles"), filters, m_chipSize);
-    m_manager = &theManager;
-  }
+  CustomStyleChooserPage(StyleEditor *styleEditor, QWidget *parent = 0);
 
   void showEvent(QShowEvent *) override {
     connect(m_manager, SIGNAL(patternAdded()), this, SLOT(patternAdded()));
@@ -761,6 +756,11 @@ public:
       return false;
   }
 
+  void reloadItems() {
+    m_manager->loadItems();
+    patternAdded();
+  }
+
   TMyPaintBrushStyle &getBrush(int index) {
     return m_mypManager->getBrush(index);
   }
@@ -815,9 +815,15 @@ public:
 class SettingsPage final : public QScrollArea {
   Q_OBJECT
 
-  QGridLayout *m_paramsLayout;
+  QVBoxLayout *m_pagesLayout;  //!< Holds one parameters page per style type.
+  std::map<std::pair<std::type_index, int>, QWidget *>
+      m_paramsPages;            //!< Built pages, by style type and param count.
+  QWidget *m_paramsPage;        //!< Page shown for the edited style, if any.
+  QGridLayout *m_paramsLayout;  //!< Layout of m_paramsPage, if any.
 
   QCheckBox *m_autoFillCheckBox;
+  QPushButton *m_revertMyPaintButton;
+  QPushButton *m_saveMyPaintButton;
 
   TColorStyleP m_editedStyle;  //!< A copy of the current style being edited by
                                //! the Style Editor.
@@ -827,6 +833,12 @@ class SettingsPage final : public QScrollArea {
                    //!  to be displayed.
 private:
   int getParamIndex(const QWidget *widget);
+  bool paramsMatchStyle() const;
+  void updateParamsPage();
+  QWidget *buildParamsPage();
+
+protected:
+  void showEvent(QShowEvent *) override;
 
 public:
   SettingsPage(QWidget *parent);
@@ -840,12 +852,15 @@ signals:
 
   void paramStyleChanged(
       bool isDragging);  //!< Signals that the edited style has changed.
+  void myPaintBrushSaved();
 
 private slots:
 
   void onAutofillChanged();
   void onValueChanged(bool isDragging = false);
   void onValueReset();
+  void onMyPaintRevert();
+  void onMyPaintSaveAs();
 };
 
 //=============================================================================
@@ -920,6 +935,9 @@ class DVAPI StyleEditor final : public QWidget, public SaveLoadQSettings {
   QPushButton *m_textureSearchClear;
   QPushButton *m_vectorsSearchClear;
   QPushButton *m_mypaintSearchClear;
+  QPushButton *m_specialButton     = nullptr;
+  QPushButton *m_customButton      = nullptr;
+  QPushButton *m_vectorBrushButton = nullptr;
 
   TColorStyleP
       m_oldStyle;  //!< A copy of current style \a before the last change.
@@ -931,6 +949,7 @@ class DVAPI StyleEditor final : public QWidget, public SaveLoadQSettings {
   bool m_enabledOnlyFirstTab;
   bool m_enabledFirstAndLastTab;
   bool m_colorPageIsVertical = true;
+  int m_currentPageIndex     = 0;
 
 public:
   StyleEditor(PaletteController *, QWidget *parent = 0);
@@ -1023,6 +1042,7 @@ protected slots:
   void onColorParamChanged();
 
   void onParamStyleChanged(bool isDragging);
+  void onMyPaintBrushSaved();
 
   void onHexChanged();
   void onHexEditor();
@@ -1051,6 +1071,9 @@ private:
   QFrame *createVectorPage();
   QFrame *createMyPaintPage();
   void updateTabBar();
+  int tabIndexForPage(int page) const;
+  void rememberPage(int page);
+  void applySavedPage();
 
   void copyEditedStyleToPalette(bool isDragging);
 };

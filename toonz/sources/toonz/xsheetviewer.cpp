@@ -304,8 +304,6 @@ XsheetViewer::XsheetViewer(QWidget *parent, Qt::WindowFlags flags)
   connect(&m_frameScroller, &Spreadsheet::FrameScroller::zoomScrollAdjust, this,
           &XsheetViewer::onZoomScrollAdjust);
 
-  connectScrollBars();
-
   connect(this, &XsheetViewer::orientationChanged, this,
           &XsheetViewer::onOrientationChanged);
   connect(m_toolbar, SIGNAL(updateVisibility()), this,
@@ -381,6 +379,7 @@ const Orientation *XsheetViewer::orientation() const {
 }
 
 void XsheetViewer::flipOrientation() {
+  disconnectScrollBars();
   m_orientation = orientation()->next();
 
   int factor = (m_orientation->isVerticalTimeline()) ? m_frameZoomFactor : 100;
@@ -390,8 +389,6 @@ void XsheetViewer::flipOrientation() {
 }
 
 void XsheetViewer::onOrientationChanged(const Orientation *newOrientation) {
-  disconnectScrollBars();
-
   positionSections();
   m_frameScroller.setOrientation(newOrientation);
   refreshContentSize(0, 0);
@@ -848,9 +845,7 @@ int XsheetViewer::colToTimelineLayerAxis(int layer) const {
   int yBottom = o->colToLayerAxis(layer, fan) +
                 (fan->isActive(layer) ? o->cellHeight() : o->foldedCellSize()) -
                 1;
-  int columnCount = std::max(1, xsh->getColumnCount());
-  int layerHeightActual =
-      m_columnArea->height() - 2;  // o->colToLayerAxis(columnCount, fan) - 1;
+  int layerHeightActual = m_columnArea->height() - 2;
 
   return layerHeightActual - yBottom;
 }
@@ -876,7 +871,7 @@ CellPosition XsheetViewer::xyToPosition(const QPoint &point) const {
   // For timeline mode, we need to base the Y axis on the bottom of the column
   // area
   // since the layers are flipped
-  int columnCount   = std::max(1, xsh->getColumnCount());
+  int columnCount   = xsh->getColumnCount() + 1;
   int colAreaHeight = o->colToLayerAxis(columnCount, fan);
 
   usePoint.setY(colAreaHeight - usePoint.y());
@@ -918,7 +913,7 @@ QPoint XsheetViewer::positionToXY(const CellPosition &pos) const {
   usePoint.setY(
       usePoint.y() - o->cellHeight() +
       (fan->isActive(pos.layer()) ? o->cellHeight() : o->foldedCellSize()));
-  int columnCount = std::max(1, xsh->getColumnCount());
+  int columnCount = xsh->getColumnCount() + 1;
   int colsHeight  = o->colToLayerAxis(columnCount, fan);
 
   if (colsHeight)
@@ -1491,6 +1486,9 @@ void XsheetViewer::onPreferenceChanged(const QString &prefName) {
     refreshContentSize(0, 0);
   } else if (prefName == "XsheetCamera") {
     refreshContentSize(0, 0);
+  } else if (prefName == "CurrentCellColor") {
+    m_cellArea->update();
+    m_columnArea->update();
   }
 }
 
@@ -1894,6 +1892,7 @@ void XsheetViewer::load(QSettings &settings) {
   }
 
   if (name.canConvert(QVariant::String)) {
+    disconnectScrollBars();
     m_orientation = Orientations::byName(name.toString());
     emit orientationChanged(orientation());
   }
@@ -2023,6 +2022,25 @@ QColor XsheetViewer::getSelectedColumnTextColor() const {
                             (int)currentColumnPixel.g,
                             (int)currentColumnPixel.b, 255);
   return currentColumnColor;
+}
+
+QColor XsheetViewer::getCellFocusColor() const {
+  Preferences *preferences = Preferences::instance();
+  if (!preferences->isCustomCurrentCellColorEnabled()) return m_cellFocusColor;
+
+  TPixel color;
+  preferences->getCurrentCellData(color);
+  return QColor(color.r, color.g, color.b, color.m);
+}
+
+QColor XsheetViewer::getColumnFocusColor() const {
+  Preferences *preferences = Preferences::instance();
+  if (!preferences->isCustomCurrentColumnOutlineColorEnabled())
+    return m_columnFocusColor;
+
+  TPixel color;
+  preferences->getCurrentColumnOutlineColor(color);
+  return QColor(color.r, color.g, color.b, color.m);
 }
 
 //=============================================================================

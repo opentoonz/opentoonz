@@ -17,6 +17,7 @@
 
 // Qt includes
 #include <QTreeView>
+#include <QMouseEvent>
 #include <QItemDelegate>
 #include <QWidget>
 #include <QFileSystemWatcher>
@@ -141,6 +142,7 @@ public:
       const;  //!< Returns the path of currently selected file or folder,
               //!  or an empty one in case it couldn't be extracted.
   DvDirModelNode *getCurrentNode() const;
+  void commitCurrentEdit();  //!< Applies and closes an open rename editor.
   DvDirModelNode *getCurrentDropNode() const { return m_currentDropItem; }
 
   // From TSelection
@@ -169,6 +171,7 @@ public:
 
 signals:
   void currentNodeChanged();  //!< Emitted when user selects a different node.
+  void emptySpacePressed();
 
 public slots:
   void deleteFolder();  //!< Deletes the selected folder.
@@ -225,6 +228,7 @@ protected:
   void resizeEvent(QResizeEvent *event) override;
 
   // QAbstractItemView overrides
+  void mousePressEvent(QMouseEvent *event) override;
   void currentChanged(const QModelIndex &current,
                       const QModelIndex &previous) override;
   bool edit(const QModelIndex &index, EditTrigger trigger,

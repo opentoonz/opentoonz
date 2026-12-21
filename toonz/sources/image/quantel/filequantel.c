@@ -94,7 +94,7 @@ static void vpb_string(const char *str, int field_type, char **p_h,
   int len;
 
   h   = *p_h;
-  len = strlen(str);
+  len = (int)strlen(str);
   NOT_MORE_THAN(255, len)
   if (h + 3 + len >= stop) return;
   *h++ = field_type;
@@ -250,7 +250,7 @@ static int vpb_get_info(FILE *file, int *xsize, int *ysize, int *imgoffs) {
 static int quantel_write_buffer(FILE *outf, UCHAR *buf, int ysize) {
   int n;
 
-  n = fwrite(buf, 1, ysize * BYTESPERROW, outf);
+  n = (int)fwrite(buf, 1, ysize * BYTESPERROW, outf);
   if (n <= 0) {
     /*printf("quantel_write_frame error: write failed\n");*/
     return FALSE;
@@ -606,7 +606,7 @@ exit(1);
     goto error;
   }
   for (y = 0; y < rows_field1; y++) {
-    ret = fread(linebuf, 1, BYTESPERROW, fileyuv);
+    ret = (int)fread(linebuf, 1, BYTESPERROW, fileyuv);
     if (!ret) goto end;
     head_linebuf = linebuf;
     off_row      = region.startScanCol * sizeof(TUINT32) / 2;
@@ -667,7 +667,7 @@ exit(1);
     goto error;
   }
   for (y = 0; y < rows_field2; y++) {
-    ret = fread(linebuf, 1, BYTESPERROW, fileyuv);
+    ret = (int)fread(linebuf, 1, BYTESPERROW, fileyuv);
     if (!ret) goto end;
     head_linebuf = linebuf;
     off_row      = region.startScanCol * sizeof(TUINT32) / 2;
@@ -784,7 +784,7 @@ static IMAGE *img_read_region_quantel_interlaced(T_CHAR *fname, int x1, int y1,
   for (y = 0; y < region.scanNrow; y++) {
     bufRGB =
         headBufRGB + rgbbuf_offset + (region.xsize * (region.scanNrow - y - 1));
-    ret = fread(lineBuf, 1, BYTESPERROW, fileyuv);
+    ret = (int)fread(lineBuf, 1, BYTESPERROW, fileyuv);
     if (!ret) goto end;
     lineBuf += region.startScanCol * sizeof(LPIXEL);
     QUANTEL_BUILD_ROW; /* sta in testa al file */

@@ -27,7 +27,7 @@ using namespace std;
 #define ALPHA 0.98
 #define EDGE_DETECT_THRESHOLD 32
 #define ITERACTION_THRESHOLD 0.4
-#define MAX_FLOAT 3.40282e+38;
+#define MAX_FLOAT 3.40282e+38f
 
 //---------------------------------------------------------------------------------------------------------
 // Constructor

@@ -27,6 +27,7 @@
     <separator/>
     <command>MI_NewProject</command>
     <command>MI_ProjectSettings</command>
+    <command>MI_OpenProjectFolder</command>
     <command>MI_SaveDefaultSettings</command>
     <separator/>
     <command>MI_PreviewSettings</command>
@@ -123,6 +124,7 @@
     <command>MI_Collapse</command>
     <command>MI_Resequence</command>
     <command>MI_CloneChild</command>
+    <command>MI_FullCloneChild</command>
     <command>MI_ExplodeChild</command>
     <separator/>
     <command>MI_ApplyMatchLines</command>
@@ -218,6 +220,7 @@
     <command>MI_OpenXshView</command>
     <command>MI_OpenHistoryPanel</command>
     <command>MI_OpenCustomPanels</command>
+    <command>MI_OpenAlignmentPanel</command>
     <separator/>
     <command>MI_ResetRoomLayout</command>
   </menu>

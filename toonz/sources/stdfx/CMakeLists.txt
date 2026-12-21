@@ -12,6 +12,7 @@ set(HEADERS
     perlinnoise.h
     pins.h
     stdfx.h
+    shadowbevelutils.h
     texturefxP.h
     warp.h
     motionawarebasefx.h
@@ -105,18 +106,22 @@ set(SOURCES
     blendtzfx.cpp
     blurfx.cpp
     bodyhighlightfx.cpp
+    tonehighlightfx.cpp
     bright_contfx.cpp
     calligraphicfx.cpp
     changecolorfx.cpp
     channelmixerfx.cpp
     cloudsfx.cpp
     colorembossfx.cpp
+    colormatrixfx.cpp
     cornerpinfx.cpp
     despecklefx.cpp
     diamondgradientfx.cpp
     dissolvefx.cpp
+    dropshadowfx.cpp
     embossfx.cpp
     erodilatefx.cpp
+    celcolorkeepfx.cpp
     externalpalettefx.cpp
     fourpointsgradientfx.cpp
     freedistortfx.cpp
@@ -124,8 +129,11 @@ set(SOURCES
     glowfx.cpp
     gradients.cpp
     hsvkeyfx.cpp
+    celcolorexpandfx.cpp
     hsvscalefx.cpp
     hsvutil.cpp
+    celmotion.cpp
+    celnoise.cpp
     kaleido.cpp
     linearwavefx.cpp
     localblurfx.cpp

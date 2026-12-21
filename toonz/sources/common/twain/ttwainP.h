@@ -65,7 +65,7 @@ struct CALLBACKS {
 struct _TTWAIN_DATA__ {
   /*HANDLE*/
   DSMENTRYPROC DSM_Entry; /* entry point of Data Source Manager(TWAIN.DLL)*/
-  TW_INT32 hwnd32SM;      /* window handle              */
+  void *hwndSM; /* window handle; the DSM reads a full pointer-sized HWND */
   /*IDENTITY*/
   TW_IDENTITY sourceId;     /* source identity structure  */
   TW_IDENTITY appId;        /* Application Ident. for DS  */

@@ -235,10 +235,11 @@ TLevelWriterAvi::~TLevelWriterAvi() {
 
   AVIFileExit();
   CoUninitialize();
+  // Destructors must not throw (it would terminate the app), so only log.
   if (!m_delayedFrames.empty())
-    throw TImageException(
-        getFilePath(),
-        "error compressing frame " + std::to_string(m_delayedFrames.front()));
+    TSystem::outputDebug("AVI writer: error compressing frame " +
+                         std::to_string(m_delayedFrames.front()) + " of " +
+                         ::to_string(getFilePath().getWideString()));
 }
 
 //-----------------------------------------------------------
@@ -407,7 +408,9 @@ void TLevelWriterAvi::save(const TImageP &img, int frameIndex) {
       ICCOMPRESSFRAMES icf;
       memset(&icf, 0, sizeof icf);
 
-      icf.dwFlags     = (DWORD)&icf.lKeyRate;
+      // No flags: ICCOMPRESSFRAMES_PADDING is the only one defined, and
+      // padding isn't used.
+      icf.dwFlags     = 0;
       icf.lStartFrame = index;
       icf.lFrameCount = 0;
       icf.lQuality    = ICQUALITY_DEFAULT;

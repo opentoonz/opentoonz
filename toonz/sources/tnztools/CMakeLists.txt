@@ -3,7 +3,6 @@ set(MOC_HEADERS
     edittoolgadgets.h
     filltool.h
     fullcolorbrushtool.h
-    fullcolorfilltool.h
     plastictool.h
     skeletonsubtools.h
     tooloptionscontrols.h
@@ -11,7 +10,6 @@ set(MOC_HEADERS
     viewtools.h
     selectiontool.h
     edittool.h
-    controlpointeditortool.h
     geometrictool.h
     ../include/tools/imagegrouping.h
     ../include/tools/screenpicker.h
@@ -21,7 +19,10 @@ set(MOC_HEADERS
 
 set(HEADERS
     ${MOC_HEADERS}
+    controlpointeditortool.h
+    fullcolorfilltool.h
     autofill.h
+    typetooltext.h
     bluredbrush.h
     hookselection.h
     mypainttoonzbrush.h
@@ -42,6 +43,7 @@ set(HEADERS
     ../include/tools/levelselection.h
     ../include/tools/rasterselection.h
     ../include/tools/strokeselection.h
+    ../include/tools/vectoralignment.h
     ../include/tools/stylepicker.h
     ../include/tools/tool.h
     ../include/tools/toolcommandids.h
@@ -112,6 +114,7 @@ set(SOURCES
     stylepickertool.cpp
     trackertool.cpp
     typetool.cpp
+    typetooltext.cpp
     tooloptionscontrols.cpp
     tooloptions.cpp
     vectorerasertool.cpp

@@ -9,6 +9,10 @@
 
 #include <QDebug>
 
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
 TEnv::DoubleVar VectorCloseValue("VectorCloseValue", 5);
 
 //=============================================================================
@@ -108,8 +112,7 @@ struct StrokePoint {
 struct StrokePointSet {
   TStroke *stroke;
   std::vector<StrokePoint> points;
-  StrokePointSet(TStroke *stroke_ = 0) : stroke(stroke_) {
-    const double inc = VectorCloseValue;
+  StrokePointSet(TStroke *stroke_, double inc) : stroke(stroke_) {
     if (stroke_) {
       double length = stroke->getLength();
       double s      = 0;
@@ -247,6 +250,85 @@ void StrokesIntersection::computeIntersectionDistances(
     id[i] = d;
   }
 }
+//===========================================================================
+
+// The points of a StrokePointSet sorted in a uniform grid, to find those near
+// a position without testing them all.
+class PointGrid {
+  TPointD m_origin;
+  double m_cellSize = 0;
+  int m_nx = 0, m_ny = 0;
+  std::vector<int> m_cellStart;  // cell c holds m_indices[m_cellStart[c],
+                                 // m_cellStart[c + 1])
+  std::vector<int> m_indices;
+
+  int cellIndex(const TPointD &p) const {
+    int cx = std::min(int((p.x - m_origin.x) / m_cellSize), m_nx - 1);
+    int cy = std::min(int((p.y - m_origin.y) / m_cellSize), m_ny - 1);
+    return cy * m_nx + cx;
+  }
+
+public:
+  //! Returns false when the grid can't be used, and the points must all be
+  //! tested.
+  bool build(const StrokePointSet &ps, double radius) {
+    int n = (int)ps.points.size();
+    if (n == 0 || !std::isfinite(radius) || radius <= 0) return false;
+
+    double x0 = ps.points[0].pos.x, y0 = ps.points[0].pos.y;
+    double x1 = x0, y1 = y0;
+    for (const StrokePoint &point : ps.points) {
+      const TPointD &p = point.pos;
+      if (!std::isfinite(p.x) || !std::isfinite(p.y)) return false;
+      x0 = std::min(x0, p.x), x1 = std::max(x1, p.x);
+      y0 = std::min(y0, p.y), y1 = std::max(y1, p.y);
+    }
+
+    // Cells a bit larger than the radius: the points within it are in the
+    // cell of the position or in the adjacent ones, despite rounding errors.
+    // They are made larger still if needed to keep their number low.
+    double cellSize = radius * 1.01;
+    while ((std::floor((x1 - x0) / cellSize) + 1) *
+               (std::floor((y1 - y0) / cellSize) + 1) >
+           4.0 * n + 16)
+      cellSize *= 2;
+
+    m_origin   = TPointD(x0, y0);
+    m_cellSize = cellSize;
+    m_nx       = int(std::floor((x1 - x0) / cellSize)) + 1;
+    m_ny       = int(std::floor((y1 - y0) / cellSize)) + 1;
+
+    m_cellStart.assign(m_nx * m_ny + 1, 0);
+    for (const StrokePoint &point : ps.points)
+      ++m_cellStart[cellIndex(point.pos) + 1];
+    for (int c = 0; c < m_nx * m_ny; c++) m_cellStart[c + 1] += m_cellStart[c];
+
+    std::vector<int> next(m_cellStart.begin(), m_cellStart.end() - 1);
+    m_indices.resize(n);
+    for (int j = 0; j < n; j++)
+      m_indices[next[cellIndex(ps.points[j].pos)]++] = j;
+    return true;
+  }
+
+  //! Appends, in increasing order, the indices of the points that may be
+  //! within the radius of \b p: all those that are, and some others.
+  void query(const TPointD &p, std::vector<int> &indices) const {
+    double cx = std::floor((p.x - m_origin.x) / m_cellSize);
+    double cy = std::floor((p.y - m_origin.y) / m_cellSize);
+    if (!(cx >= -1 && cx <= m_nx && cy >= -1 && cy <= m_ny)) return;
+
+    int x0 = std::max(int(cx) - 1, 0), x1 = std::min(int(cx) + 1, m_nx - 1);
+    int y0 = std::max(int(cy) - 1, 0), y1 = std::min(int(cy) + 1, m_ny - 1);
+    for (int y = y0; y <= y1; y++)
+      for (int x = x0; x <= x1; x++) {
+        int c = y * m_nx + x;
+        indices.insert(indices.end(), m_indices.begin() + m_cellStart[c],
+                       m_indices.begin() + m_cellStart[c + 1]);
+      }
+    std::sort(indices.begin(), indices.end());
+  }
+};
+
 //---------------------------------------------------------------------------
 
 }  // namespace
@@ -256,6 +338,8 @@ void StrokesIntersection::computeIntersectionDistances(
 class TL2LAutocloser::Imp {
 public:
   double m_maxDist2;
+  double m_sampleStep;  //!< VectorCloseValue, read once: TEnv is not
+                        //!< thread-safe
   std::map<TStroke *, StrokePointSet *> m_strokes;
   std::map<std::pair<TStroke *, TStroke *>, StrokesIntersection *>
       m_intersections;
@@ -266,13 +350,14 @@ public:
 
   Imp()
       : m_maxDist2(50 * 50)
+      , m_sampleStep(VectorCloseValue)
       , m_lastStrokePair((StrokePointSet *)0, (StrokePointSet *)0) {}
   ~Imp();
 
   StrokePointSet *getPointSet(TStroke *stroke) {
     std::map<TStroke *, StrokePointSet *>::iterator it = m_strokes.find(stroke);
     if (it != m_strokes.end()) return it->second;
-    StrokePointSet *ps = new StrokePointSet(stroke);
+    StrokePointSet *ps = new StrokePointSet(stroke, m_sampleStep);
     m_strokes[stroke]  = ps;
     return ps;
   }
@@ -283,8 +368,9 @@ public:
     std::map<std::pair<TStroke *, TStroke *>, StrokesIntersection *>::iterator
         it = m_intersections.find(std::make_pair(strokea, strokeb));
     if (it != m_intersections.end()) return it->second;
-    StrokesIntersection *si =
-        new StrokesIntersection(strokea, strokeb, intersection);
+    // Use the cached point sets: passing the strokes would sample them again.
+    StrokesIntersection *si = new StrokesIntersection(
+        *getPointSet(strokea), *getPointSet(strokeb), intersection);
     m_intersections[std::make_pair(strokea, strokeb)] = si;
     m_intersections[std::make_pair(strokeb, strokea)] = si->swapped();
     return si;
@@ -374,13 +460,24 @@ timer.start();
   int na = (int)psa->points.size();
   int nb = (int)psb->points.size();
   int i;
+
+  PointGrid grid;
+  bool useGrid = grid.build(*psb, sqrt(m_maxDist2));
+  std::vector<int> candidates;
+
   for (i = 0; i < na; i++) {
     double minDist2 = 0;
     int k           = -1;
 
     int j0             = 0;
     if (sameStroke) j0 = i + 1;
-    for (int j = 0; j < nb; j++) {
+    if (useGrid) {
+      candidates.clear();
+      grid.query(psa->points[i].pos, candidates);
+    }
+    int candidateCount = useGrid ? (int)candidates.size() : nb;
+    for (int c = 0; c < candidateCount; c++) {
+      int j         = useGrid ? candidates[c] : c;
       TPointD delta = psb->points[j].pos - psa->points[i].pos;
       double dist2  = norm2(delta);
 

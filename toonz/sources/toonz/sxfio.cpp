@@ -34,6 +34,13 @@
 #include <QGroupBox>
 #include <QDesktopServices>
 
+// This file has non-ASCII string literals (language names, cell marks).
+// Without this, MSVC converts them to the system code page and they turn
+// into '?'.
+#ifdef _MSC_VER
+#pragma execution_character_set("utf-8")
+#endif
+
 using namespace SxfIo;
 
 namespace {
@@ -121,7 +128,7 @@ namespace SxfIo {
 void SxfProperty::read(QDataStream& stream) {
   quint32 size;
   stream >> size;
-  if (size < getSize())
+  if (size < static_cast<quint32>(getSize()))
     throw std::runtime_error(
         "SxfProperty block size is smaller than expected.");
 

@@ -231,8 +231,7 @@ namespace {
         // set up basics
         TApp* app = TApp::instance();
         int row = app->getCurrentFrame()->getFrame();
-        int col = app->getCurrentColumn()->getColumnIndex();
-        int i;
+        int col   = app->getCurrentColumn()->getColumnIndex();
 
         ToonzScene* scene = app->getCurrentScene()->getScene();
         TXsheet* xsh = scene->getXsheet();

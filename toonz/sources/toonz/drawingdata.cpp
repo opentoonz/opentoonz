@@ -22,6 +22,9 @@
 
 #include <QApplication>
 
+#include <map>
+#include <set>
+
 //=============================================================================
 // DrawingData
 //-----------------------------------------------------------------------------
@@ -153,6 +156,18 @@ void vectorize(TVectorImageP &target, const TToonzImageP &source,
     stroke->transform(sc.inv() * tr, true);
   }
   target->mergeImage(vi, TAffine(), styleTable);
+}
+
+//! Whether \b styleTable leaves the styles used in \b vi unchanged.
+bool keepsStyles(const std::map<int, int> &styleTable,
+                 const TVectorImageP &vi) {
+  std::set<int> styles;
+  vi->getUsedStyles(styles);
+  for (int style : styles) {
+    auto it = styleTable.find(style);
+    if (it != styleTable.end() && it->second != style) return false;
+  }
+  return true;
 }
 
 }  // namespace
@@ -403,9 +418,19 @@ TImageP DrawingData::getImage(QString imageId, TXshSimpleLevel *sl,
     slImg->setPalette(sl->getPalette());
     // vector -> vector
     if (sl->getType() == PLI_XSHLEVEL) {
-      TVectorImageP slVi = slImg;
-      slVi->mergeImage(vi, TAffine(), styleTable);
-      img = slVi;
+      if (keepsStyles(styleTable, vi)) {
+        // A copy keeps the regions, their fills and the autoclose tolerance
+        // as they are. Merging into the empty frame would compute the regions
+        // again, which is slow on dense drawings and loses the fills of
+        // small regions.
+        TVectorImageP slVi = vi->clone();
+        slVi->setPalette(sl->getPalette());
+        img = slVi;
+      } else {
+        TVectorImageP slVi = slImg;
+        slVi->mergeImage(vi, TAffine(), styleTable);
+        img = slVi;
+      }
     }
     // vector -> raster
     else if (sl->getType() == TZP_XSHLEVEL) {

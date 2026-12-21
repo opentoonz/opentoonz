@@ -12,12 +12,15 @@
 #include "toonz/toonzscene.h"
 #include "toonz/tcamera.h"
 #include "toutputproperties.h"
+#include "toonz/filepathproperties.h"
+#include "toonz/tproject.h"
 
 #ifdef _WIN32
 #include "avicodecrestrictions.h"
 #endif
 
 // TnzCore includes
+#include "tenv.h"
 #include "tlevel_io.h"
 #include "tproperty.h"
 #include "timageinfo.h"
@@ -117,6 +120,13 @@ FormatSettingsPopup::FormatSettingsPopup(QWidget *parent,
 
     m_sepCharCB->addItem(tr(". (period)"), QChar('.'));
     m_sepCharCB->addItem(tr("_ (underscore)"), QChar('_'));
+
+    FilePathProperties *fpProp = TProjectManager::instance()
+                                     ->getCurrentProject()
+                                     ->getFilePathProperties();
+    if (!fpProp->useStandard() && fpProp->noSeparatorFormatAllowed())
+      m_sepCharCB->addItem(tr("(no separator)"), QChar('#'));
+
     m_sepCharCB->setCurrentIndex(m_sepCharCB->findData(
         QChar::fromLatin1(tmplFrameId->getStartSeqInd())));
 
@@ -283,6 +293,14 @@ void FormatSettingsPopup::buildPropertyCheckBox(int index,
   m_mainLayout->addWidget(v, m_mainLayout->rowCount(), 1);
 
   v->setChecked(prop->getValue());
+
+  // Loading a scene or preset must not change the user's default.
+  if (m_format == "gif" && prop->getName() == "Optimize") {
+    connect(v, &QAbstractButton::clicked, this, [](bool checked) {
+      TEnv::IntVar gifOptimize("GifOptimize");
+      gifOptimize = checked ? 1 : 0;
+    });
+  }
 }
 
 //-----------------------------------------------------------------------------

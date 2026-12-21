@@ -16,6 +16,9 @@
 #include "tsimplecolorstyles.h"
 #include "tcomputeregions.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <QSet>
 
@@ -993,18 +996,50 @@ void transferColors(const std::list<TEdge *> &oldList,
   if (newList.empty() || oldList.empty()) return;
 
   std::list<TEdge *>::const_iterator it;
-// unused variable
-#if 0 
-list<TEdge*>::const_iterator it1;
-#endif
   double totLength;
   if (isStrokeChanged) totLength = newList.front()->m_s->getLength();
+
+  std::vector<TEdge *> oldEdges(oldList.begin(), oldList.end());
+  int oldCount = (int)oldEdges.size();
+
+  // The extents of the old edges, as fractions of their stroke's length, are
+  // computed once instead of for every new edge.
+  std::vector<std::pair<double, double>> oldExtents(oldCount);
+  std::vector<bool> hasOldExtent(oldCount, false);
+  auto oldExtent = [&](int k) -> const std::pair<double, double> & {
+    if (!hasOldExtent[k]) {
+      const TEdge *e = oldEdges[k];
+      double w0 = std::min(e->m_w0, e->m_w1), w1 = std::max(e->m_w0, e->m_w1);
+      if (isStrokeChanged) {
+        double totLength1 = e->m_s->getLength();
+        oldExtents[k]     = {e->m_s->getLength(w0) / totLength1,
+                             e->m_s->getLength(w1) / totLength1};
+      } else
+        oldExtents[k] = {w0, w1};
+      hasOldExtent[k] = true;
+    }
+    return oldExtents[k];
+  };
+
+  // An old edge gives a new one its color only if their extents overlap. With
+  // many old edges, those of each direction are sorted by extent to find the
+  // overlapping ones, which are then tested in their order in oldList.
+  bool useIndex = oldCount > 16;
+  if (isStrokeChanged)
+    for (const TEdge *e : oldEdges)
+      if (!e->m_s) useIndex = false;
+
+  struct Index {
+    bool m_built = false;
+    std::vector<int> m_edges;         // sorted by extent start
+    std::vector<double> m_starts;     // their extent starts
+    std::vector<double> m_maxEnds;    // max extent end up to each one
+    std::vector<int> m_alwaysTested;  // edges with NaN extents
+  } indexes[2];                       // [reversed]
+  std::vector<int> candidates;
+
   for (it = newList.begin(); it != newList.end(); ++it) {
     int newStyle = -1;  // ErrorStyle;
-// unused variable
-#if 0 
-  int styleId = (*it)->m_styleId;
-#endif
     if (!overwriteColor && (*it)->m_styleId != 0) continue;
     bool reversed;
     double deltaMax = 0.005;
@@ -1027,38 +1062,61 @@ list<TEdge*>::const_iterator it1;
         l0 = (*it)->m_w0;
         l1 = (*it)->m_w1;
       }
-      // w0 = (*it)->m_w0;
-      // w1 = (*it)->m_w1;
     }
 
-    std::list<TEdge *>::const_iterator it1 = oldList.begin();
-    for (; it1 != oldList.end(); ++it1) {
-// unused variable
-#if 0
-      TEdge*e = *it1;
-#endif
-      if (/*(*it1)->m_styleId==0 ||*/
-          (reversed && (*it1)->m_w0 < (*it1)->m_w1) ||
-          (!reversed && (*it1)->m_w0 > (*it1)->m_w1))
-        continue;
-      double _l0, _l1;
-      if (isStrokeChanged) {
-        double totLength1 = (*it1)->m_s->getLength();
-
-        _l0 = (*it1)->m_s->getLength(std::min((*it1)->m_w0, (*it1)->m_w1)) /
-              totLength1;
-        _l1 = (*it1)->m_s->getLength(std::max((*it1)->m_w0, (*it1)->m_w1)) /
-              totLength1;
-      } else {
-        _l0 = std::min((*it1)->m_w0, (*it1)->m_w1);
-        _l1 = std::max((*it1)->m_w0, (*it1)->m_w1);
-      }
-      double delta = std::min(l1, _l1) - std::max(l0, _l0);
+    auto isOtherDirection = [&](int k) {
+      const TEdge *e = oldEdges[k];
+      return (reversed && e->m_w0 < e->m_w1) ||
+             (!reversed && e->m_w0 > e->m_w1);
+    };
+    auto test = [&](int k) {
+      const std::pair<double, double> &extent = oldExtent(k);
+      double delta = std::min(l1, extent.second) - std::max(l0, extent.first);
       if (delta > deltaMax) {
         deltaMax = delta;
-        newStyle = (*it1)->m_styleId;
+        newStyle = oldEdges[k]->m_styleId;
       }
+    };
+
+    if (!useIndex) {
+      for (int k = 0; k < oldCount; ++k)
+        if (!isOtherDirection(k)) test(k);
+    } else if (!std::isnan(l0) && !std::isnan(l1)) {  // else no delta > 0
+      Index &index = indexes[reversed];
+      if (!index.m_built) {
+        for (int k = 0; k < oldCount; ++k) {
+          if (isOtherDirection(k)) continue;
+          const std::pair<double, double> &extent = oldExtent(k);
+          if (std::isnan(extent.first) || std::isnan(extent.second))
+            index.m_alwaysTested.push_back(k);
+          else
+            index.m_edges.push_back(k);
+        }
+        std::stable_sort(index.m_edges.begin(), index.m_edges.end(),
+                         [&](int a, int b) {
+                           return oldExtents[a].first < oldExtents[b].first;
+                         });
+        double maxEnd = -std::numeric_limits<double>::infinity();
+        for (int k : index.m_edges) {
+          index.m_starts.push_back(oldExtents[k].first);
+          maxEnd = std::max(maxEnd, oldExtents[k].second);
+          index.m_maxEnds.push_back(maxEnd);
+        }
+        index.m_built = true;
+      }
+
+      // The edges starting before l1 and ending after l0.
+      candidates = index.m_alwaysTested;
+      int n =
+          std::lower_bound(index.m_starts.begin(), index.m_starts.end(), l1) -
+          index.m_starts.begin();
+      for (int i = n - 1; i >= 0 && index.m_maxEnds[i] > l0; --i)
+        if (oldExtents[index.m_edges[i]].second > l0)
+          candidates.push_back(index.m_edges[i]);
+      std::sort(candidates.begin(), candidates.end());
+      for (int k : candidates) test(k);
     }
+
     if (newStyle >= 0)  // !=ErrorStyle)
     {
       if ((*it)->m_r)
@@ -1149,11 +1207,10 @@ void TVectorImage::Imp::notifyChangedStrokes(
     s->m_edgeList.clear();
   }
 
-  for (i = 0; i < (int)strokeIndexArray.size(); i++) {
-    eraseIntersection(strokeIndexArray[i]);
-    if (!m_notIntersectingStrokes)
+  eraseIntersections(strokeIndexArray);
+  if (!m_notIntersectingStrokes)
+    for (i = 0; i < (int)strokeIndexArray.size(); i++)
       m_strokes[strokeIndexArray[i]]->m_isNewForFill = true;
-  }
 
   computeRegions();  // m_imp->m_strokes, m_imp->m_regions);
 
@@ -2001,7 +2058,7 @@ assert(m_strokes[strokeIndex-wSize+1]->m_edgeList.empty());*/
 //-----------------------------------------------------------------------------
 
 static void computeEdgeList(TStroke *newS, const std::list<TEdge *> &edgeList1,
-                            bool join1AtBegin,
+                            bool join1AtBegin, bool stroke1isFlipped,
                             const std::list<TEdge *> &edgeList2,
                             bool join2AtBegin, std::list<TEdge *> &edgeList) {
   std::list<TEdge *>::const_iterator it;
@@ -2009,11 +2066,17 @@ static void computeEdgeList(TStroke *newS, const std::list<TEdge *> &edgeList1,
   if (!edgeList1.empty()) {
     TStroke *s1    = edgeList1.front()->m_s;
     double length1 = s1->getLength();
-    ;
+
+    double offset = newS->getLength(newS->getW(s1->getPoint(0.0)));
 
     for (it = edgeList1.begin(); it != edgeList1.end(); ++it) {
       double l0 = s1->getLength((*it)->m_w0), l1 = s1->getLength((*it)->m_w1);
-      if (join1AtBegin) l0 = length1 - l0, l1 = length1 - l1;
+      if (join1AtBegin) {
+        if (stroke1isFlipped)
+          l0 = length1 - l0, l1 = length1 - l1;
+        else
+          l0 = offset + l0, l1 = offset + l1;
+      }
 
       TEdge *e         = new TEdge();
       e->m_toBeDeleted = true;
@@ -2132,12 +2195,13 @@ VIStroke *TVectorImage::Imp::extendStrokeSmoothly(int index,
   for (int i = 0; i < cpCount - 1; i++)
     points[i] = stroke->getControlPoint((cpIndex == 0) ? cpCount - i - 1 : i);
   points[cpCount - 1] = pos;
+  if (cpIndex == 0) std::reverse(points.begin(), points.end());
 
   TStroke *newStroke = new TStroke(points);
   newStroke->setStyle(styleId);
   newStroke->outlineOptions() = stroke->outlineOptions();
   std::list<TEdge *> oldEdgeList, emptyList;
-  computeEdgeList(newStroke, m_strokes[index]->m_edgeList, cpIndex == 0,
+  computeEdgeList(newStroke, m_strokes[index]->m_edgeList, cpIndex == 0, false,
                   emptyList, 0, oldEdgeList);
 
   std::vector<int> toBeDeleted;
@@ -2169,6 +2233,7 @@ VIStroke *TVectorImage::Imp::extendStroke(int index, const TThickPoint &p,
   TThickPoint tp(p, points[count - 1].thick);
   points[count++] = 0.5 * (stroke->getControlPoint(cpIndex) + tp);
   points[count++] = tp;
+  if (cpIndex == 0) std::reverse(points.begin(), points.end());
 
   TStroke *newStroke = new TStroke(points);
   newStroke->setStyle(stroke->getStyle());
@@ -2178,7 +2243,7 @@ VIStroke *TVectorImage::Imp::extendStroke(int index, const TThickPoint &p,
 
   if (m_computedAlmostOnce)
     computeEdgeList(newStroke, m_strokes[index]->m_edgeList, cpIndex == 0,
-                    emptyList, false, oldEdgeList);
+                    false, emptyList, false, oldEdgeList);
 
   std::vector<int> toBeDeleted;
   toBeDeleted.push_back(index);
@@ -2246,7 +2311,7 @@ VIStroke *TVectorImage::Imp::joinStroke(int index1, int index2, int cpIndex1,
   std::list<TEdge *> oldEdgeList, emptyList;
 
   computeEdgeList(
-      newStroke, m_strokes[index1]->m_edgeList, cpIndex1 == 0,
+      newStroke, m_strokes[index1]->m_edgeList, cpIndex1 == 0, cpIndex1 == 0,
       (index1 != index2) ? m_strokes[index2]->m_edgeList : emptyList,
       cpIndex2 == 0, oldEdgeList);
 
@@ -2332,7 +2397,7 @@ VIStroke *TVectorImage::Imp::joinStrokeSmoothly(int index1, int index2,
   if (stroke1 == stroke2) {
     std::list<TEdge *> oldEdgeList, emptyList;
     computeEdgeList(stroke1, m_strokes[index1]->m_edgeList, cpIndex1 == 0,
-                    emptyList, false, oldEdgeList);
+                    cpIndex1 == 0, emptyList, false, oldEdgeList);
     eraseIntersection(index1);
     m_strokes[index1]->m_isNewForFill = true;
     stroke1->setSelfLoop();
@@ -2376,7 +2441,8 @@ VIStroke *TVectorImage::Imp::joinStrokeSmoothly(int index1, int index2,
   // m_imp->m_strokes[index2]->m_edgeList);
 
   computeEdgeList(newStroke, m_strokes[index1]->m_edgeList, cpIndex1 == 0,
-                  m_strokes[index2]->m_edgeList, cpIndex2 == 0, oldEdgeList);
+                  cpIndex1 == 0, m_strokes[index2]->m_edgeList, cpIndex2 == 0,
+                  oldEdgeList);
   // printEdges(os, "****edgelist", getPalette(), oldEdgeList);
 
   std::vector<int> toBeDeleted;

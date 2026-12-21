@@ -1,4 +1,5 @@
 #include "jpgconverter.h"
+#include "tfilepath_io.h"
 
 #include <QFile>
 #include <QDataStream>
@@ -125,14 +126,12 @@ bool JpgConverter::loadJpg(TFilePath path, TRaster32P& image) {
   unsigned long jpegSize;
   unsigned char* jpegBuf = NULL;
   FILE* jpegFile         = NULL;
-  QString qPath          = path.getQString();
-  QByteArray ba          = qPath.toLocal8Bit();
-  const char* c_path     = ba.data();
   bool success           = true;
   tjhandle tjInstance    = NULL;
 
   /* Read the JPEG file into memory. */
-  if ((jpegFile = fopen(c_path, "rb")) == NULL) success = false;
+  // Opens via the wide-char API on Windows, so non-ANSI paths work.
+  if ((jpegFile = fopen(path, "rb")) == NULL) success = false;
   if (success &&
       (fseek(jpegFile, 0, SEEK_END) < 0 || (size = ftell(jpegFile)) < 0 ||
        fseek(jpegFile, 0, SEEK_SET) < 0))

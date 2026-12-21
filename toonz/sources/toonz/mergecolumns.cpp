@@ -135,7 +135,7 @@ bool needTobeGrouped(const TVectorImageP &vimg) {
 
   if (!vimg->isStrokeGrouped(0)) return true;
 
-  for (int i = 1; i < vimg->getStrokeCount(); i++) {
+  for (int i = 1; i < (int)vimg->getStrokeCount(); i++) {
     if (vimg->areDifferentGroup(0, false, i, false) == 0) return true;
   }
 

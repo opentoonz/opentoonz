@@ -43,6 +43,8 @@
 #include <QGridLayout>
 #include <QPainter>
 #include <QButtonGroup>
+#include <QDir>
+#include <QFileDialog>
 #include <QMouseEvent>
 #include <QLabel>
 #include <QCheckBox>
@@ -55,6 +57,7 @@
 #include <QToolTip>
 #include <QSplitter>
 #include <QMenu>
+#include <QMessageBox>
 #include <QOpenGLFramebufferObject>
 
 namespace {
@@ -648,9 +651,10 @@ void HexagonalColorWheel::initializeGL() {
 
 //-----------------------------------------------------------------------------
 
-void HexagonalColorWheel::resizeGL(int w, int h) {
-  w *= getDevPixRatio();
-  h *= getDevPixRatio();
+void HexagonalColorWheel::resizeGL(int, int) {
+  // Device pixels; the arguments are in logical pixels.
+  int w                   = width();
+  int h                   = height();
   float d                 = (w - 5.0f) / 2.5f;
   bool isHorizontallyLong = ((d * 1.732f) < h) ? false : true;
 
@@ -700,11 +704,14 @@ void HexagonalColorWheel::resizeGL(int w, int h) {
     if (m_fbo) delete m_fbo;
     m_fbo = new QOpenGLFramebufferObject(w, h);
   }
+  markDeviceSizeApplied();
 }
 
 //-----------------------------------------------------------------------------
 
 void HexagonalColorWheel::paintGL() {
+  applyDeviceViewport();
+
   // call ClearColor() here in order to update bg color when the stylesheet is
   // switched
   QColor const color = getBGColor();
@@ -820,7 +827,7 @@ void HexagonalColorWheel::mousePressEvent(QMouseEvent *event) {
 
   // check whether the mouse cursor is in the wheel or in the triangle (or
   // nothing).
-  QPoint curPos = event->pos() * getDevPixRatio();
+  QPoint curPos = (event->localPos() * getDevPixRatio()).toPoint();
 
   QPolygonF wheelPolygon;
   // in the case of the wheel
@@ -855,10 +862,10 @@ void HexagonalColorWheel::mouseMoveEvent(QMouseEvent *event) {
   case none:
     break;
   case leftWheel:
-    clickLeftWheel(event->pos() * getDevPixRatio());
+    clickLeftWheel((event->localPos() * getDevPixRatio()).toPoint());
     break;
   case rightTriangle:
-    clickRightTriangle(event->pos() * getDevPixRatio());
+    clickRightTriangle((event->localPos() * getDevPixRatio()).toPoint());
     break;
   }
 }
@@ -1911,6 +1918,7 @@ void StyleChooserPage::applyFilter(const QString text) {
 //-----------------------------------------------------------------------------
 
 void StyleChooserPage::paintEvent(QPaintEvent *) {
+  if (!parentWidget()) return;
   if (loadIfNeeded() || m_pinsToTopDirty) {
     m_pinsToTopDirty = false;
     applyFilter();
@@ -2150,6 +2158,17 @@ void StyleChooserPage::setRootPath(const TFilePath &rootPath) {
 //    CustomStyleChooser  implementation
 //*****************************************************************************
 
+CustomStyleChooserPage::CustomStyleChooserPage(StyleEditor *styleEditor,
+                                               QWidget *parent)
+    : StyleChooserPage(styleEditor, parent) {
+  static CustomStyleManager theManager(
+      "RasterImagePatternStrokeStyle:", "VectorImagePatternStrokeStyle:",
+      TFilePath("custom styles"), TrailStyles::sourceFilters(), m_chipSize);
+  m_manager = &theManager;
+}
+
+//-----------------------------------------------------------------------------
+
 int CustomStyleChooserPage::drawChip(QPainter &p, QRect rect, int index) {
   assert(0 <= index && index < getChipCount());
   auto &data = m_manager->getData(index);
@@ -2178,6 +2197,7 @@ void CustomStyleChooserPage::onSelect(int index) {
 //-----------------------------------------------------------------------------
 
 bool CustomStyleChooserPage::isSameStyle(const TColorStyleP style, int index) {
+  if (!style) return false;
   return style->getBrushIdHash() == m_manager->getData(index).hash;
 }
 
@@ -2227,6 +2247,7 @@ void VectorBrushStyleChooserPage::onSelect(int index) {
 
 bool VectorBrushStyleChooserPage::isSameStyle(const TColorStyleP style,
                                               int index) {
+  if (!style) return false;
   if (index > 0) {
     auto &data = m_manager->getData(index - 1);
     if (!data.isVector) return false;  // must be Vector
@@ -2281,6 +2302,7 @@ void TextureStyleChooserPage::onSelect(int index) {
 //-----------------------------------------------------------------------------
 
 bool TextureStyleChooserPage::isSameStyle(const TColorStyleP style, int index) {
+  if (!style) return false;
   if (index > 0)
     return style->getBrushIdHash() == m_manager->getData(index - 1).hash;
   else
@@ -2330,6 +2352,7 @@ void MyPaintBrushStyleChooserPage::onSelect(int index) {
 
 bool MyPaintBrushStyleChooserPage::isSameStyle(const TColorStyleP style,
                                                int index) {
+  if (!style) return false;
   if (index > 0)
     return style->getBrushIdHash() == getBrush(index - 1).getBrushIdHash();
   else
@@ -2381,6 +2404,7 @@ void SpecialStyleChooserPage::onSelect(int index) {
 //-----------------------------------------------------------------------------
 
 bool SpecialStyleChooserPage::isSameStyle(const TColorStyleP style, int index) {
+  if (!style) return false;
   if (index > 0)
     return style->getBrushIdHash() == m_manager->getData(index - 1).hash;
   else
@@ -2493,7 +2517,10 @@ m_index) == value)
 //*****************************************************************************
 
 SettingsPage::SettingsPage(QWidget *parent)
-    : QScrollArea(parent), m_updating(false) {
+    : QScrollArea(parent)
+    , m_paramsPage(nullptr)
+    , m_paramsLayout(nullptr)
+    , m_updating(false) {
   bool ret = true;
 
   setObjectName("styleEditorPage");  // It is necessary for the styleSheet
@@ -2520,14 +2547,32 @@ SettingsPage::SettingsPage(QWidget *parent)
                 SLOT(onAutofillChanged()));
   assert(ret);
 
-  // Prepare the style parameters layout
-  m_paramsLayout = new QGridLayout;
-  m_paramsLayout->setContentsMargins(0, 0, 0, 0);
-  m_paramsLayout->setVerticalSpacing(8);
-  m_paramsLayout->setHorizontalSpacing(5);
-  paramsContainerLayout->addLayout(m_paramsLayout);
+  // Prepare the layout holding the style parameters pages
+  m_pagesLayout = new QVBoxLayout;
+  m_pagesLayout->setContentsMargins(0, 0, 0, 0);
+  m_pagesLayout->setSpacing(0);
+  paramsContainerLayout->addLayout(m_pagesLayout);
 
   paramsContainerLayout->addStretch(1);
+
+  m_revertMyPaintButton = new QPushButton(tr("Revert"), this);
+  m_revertMyPaintButton->hide();
+  m_saveMyPaintButton = new QPushButton(tr("Save As..."), this);
+  m_saveMyPaintButton->hide();
+
+  QHBoxLayout *myPaintButtonsLayout = new QHBoxLayout;
+  myPaintButtonsLayout->addStretch(1);
+  myPaintButtonsLayout->addWidget(m_revertMyPaintButton);
+  myPaintButtonsLayout->addWidget(m_saveMyPaintButton);
+  paramsContainerLayout->addLayout(myPaintButtonsLayout);
+
+  ret = connect(m_revertMyPaintButton, SIGNAL(clicked(bool)), this,
+                SLOT(onMyPaintRevert())) &&
+        ret;
+  ret = connect(m_saveMyPaintButton, SIGNAL(clicked(bool)), this,
+                SLOT(onMyPaintSaveAs())) &&
+        ret;
+  assert(ret);
 }
 
 //-----------------------------------------------------------------------------
@@ -2539,146 +2584,199 @@ void SettingsPage::enableAutopaintToggle(bool enabled) {
 //-----------------------------------------------------------------------------
 
 void SettingsPage::setStyle(const TColorStyleP &editedStyle) {
-  struct locals {
-    inline static void clearLayout(QLayout *layout) {
-      QLayoutItem *item;
-      while ((item = layout->takeAt(0)) != 0) {
-        delete item->layout();
-        delete item->spacerItem();
-        delete item->widget();
-        delete item;
-      }
-    }
-  };  // locals
-
-  // NOTE: Layout reubilds must be avoided whenever possible. In particular, be
-  // warned that this
-  // function may be invoked when signals emitted from this function are still
-  // "flying"...
-
-  bool clearLayout =
-      m_editedStyle &&
-      !(editedStyle && typeid(*m_editedStyle) == typeid(*editedStyle));
-  bool buildLayout =
-      editedStyle &&
-      !(m_editedStyle && typeid(*m_editedStyle) == typeid(*editedStyle));
-
   m_editedStyle = editedStyle;
+  m_revertMyPaintButton->setVisible(
+      dynamic_cast<TMyPaintBrushStyle *>(m_editedStyle.getPointer()));
+  m_saveMyPaintButton->setVisible(
+      dynamic_cast<TMyPaintBrushStyle *>(m_editedStyle.getPointer()));
 
-  if (clearLayout) locals::clearLayout(m_paramsLayout);
+  // Building the parameter widgets is slow for styles with many parameters
+  // (MyPaint brushes: over 150 ms), so it waits until the page is shown.
+  if (isVisible()) updateParamsPage();
+  updateValues();
+}
 
-  if (buildLayout) {
-    assert(m_paramsLayout->count() == 0);
+//-----------------------------------------------------------------------------
 
-    // Assign new settings widgets - one label/editor for each parameter
-    bool ret = true;
+void SettingsPage::showEvent(QShowEvent *e) {
+  QScrollArea::showEvent(e);
+  updateParamsPage();
+  updateValues();
+}
 
-    int p, pCount = editedStyle->getParamCount();
-    for (p = 0; p != pCount; ++p) {
-      // Assign label
-      QLabel *label = new QLabel(editedStyle->getParamNames(p));
-      m_paramsLayout->addWidget(label, p, 0);
+//-----------------------------------------------------------------------------
 
-      // Assign parameter
-      switch (editedStyle->getParamType(p)) {
-      case TColorStyle::BOOL: {
-        QCheckBox *checkBox = new QCheckBox;
-        m_paramsLayout->addWidget(checkBox, p, 1);
+bool SettingsPage::paramsMatchStyle() const {
+  if (!m_paramsPage) return false;
+  for (const auto &page : m_paramsPages)
+    if (page.second == m_paramsPage)
+      return page.first.first == std::type_index(typeid(*m_editedStyle)) &&
+             page.first.second == m_editedStyle->getParamCount();
+  return false;
+}
 
-        ret = QObject::connect(checkBox, SIGNAL(toggled(bool)), this,
-                               SLOT(onValueChanged())) &&
-              ret;
+//-----------------------------------------------------------------------------
 
-        break;
-      }
+void SettingsPage::updateParamsPage() {
+  QWidget *page = nullptr;
+  if (m_editedStyle && m_editedStyle->getParamCount() > 0) {
+    // Parameter widgets are kept per style type, so switching between style
+    // types does not rebuild them.
+    std::pair<std::type_index, int> key(typeid(*m_editedStyle),
+                                        m_editedStyle->getParamCount());
+    auto it = m_paramsPages.find(key);
+    if (it == m_paramsPages.end())
+      it = m_paramsPages.emplace(key, buildParamsPage()).first;
+    page = it->second;
+  }
+  if (page == m_paramsPage) return;
 
-      case TColorStyle::INT: {
-        DVGui::IntField *intField = new DVGui::IntField;
-        m_paramsLayout->addWidget(intField, p, 1);
+  if (m_paramsPage) m_paramsPage->hide();
+  m_paramsPage   = page;
+  m_paramsLayout = page ? static_cast<QGridLayout *>(page->layout()) : nullptr;
+  if (m_paramsPage) m_paramsPage->show();
+}
 
-        int min, max;
-        m_editedStyle->getParamRange(p, min, max);
+//-----------------------------------------------------------------------------
 
-        intField->setRange(min, max);
+QWidget *SettingsPage::buildParamsPage() {
+  QWidget *page = new QWidget;
+  page->hide();
+  m_pagesLayout->addWidget(page);
 
-        ret = QObject::connect(intField, SIGNAL(valueChanged(bool)), this,
-                               SLOT(onValueChanged(bool))) &&
-              ret;
+  QGridLayout *layout = new QGridLayout(page);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setVerticalSpacing(8);
+  layout->setHorizontalSpacing(5);
 
-        break;
-      }
+  // Assign new settings widgets - one label/editor for each parameter
+  bool ret = true;
 
-      case TColorStyle::ENUM: {
-        QComboBox *comboBox = new QComboBox;
-        m_paramsLayout->addWidget(comboBox, p, 1);
+  int p, pCount = m_editedStyle->getParamCount();
+  for (p = 0; p != pCount; ++p) {
+    // Assign label
+    QLabel *label = new QLabel(m_editedStyle->getParamNames(p));
+    layout->addWidget(label, p, 0);
 
-        QStringList items;
-        m_editedStyle->getParamRange(p, items);
+    // Assign parameter
+    switch (m_editedStyle->getParamType(p)) {
+    case TColorStyle::BOOL: {
+      QCheckBox *checkBox = new QCheckBox;
+      layout->addWidget(checkBox, p, 1);
 
-        comboBox->addItems(items);
+      ret = QObject::connect(checkBox, SIGNAL(toggled(bool)), this,
+                             SLOT(onValueChanged())) &&
+            ret;
 
-        ret = QObject::connect(comboBox, SIGNAL(currentIndexChanged(int)), this,
-                               SLOT(onValueChanged())) &&
-              ret;
-
-        break;
-      }
-
-      case TColorStyle::DOUBLE: {
-        DVGui::DoubleField *doubleField = new DVGui::DoubleField;
-        m_paramsLayout->addWidget(doubleField, p, 1);
-
-        double min, max;
-        m_editedStyle->getParamRange(p, min, max);
-
-        doubleField->setRange(min, max);
-
-        ret = QObject::connect(doubleField, SIGNAL(valueChanged(bool)), this,
-                               SLOT(onValueChanged(bool))) &&
-              ret;
-
-        break;
-      }
-
-      case TColorStyle::FILEPATH: {
-        DVGui::FileField *fileField = new DVGui::FileField;
-        m_paramsLayout->addWidget(fileField, p, 1);
-
-        QStringList extensions;
-        m_editedStyle->getParamRange(p, extensions);
-
-        fileField->setFileMode(QFileDialog::AnyFile);
-        fileField->setFilters(extensions);
-
-        fileField->setPath(QString::fromStdWString(
-            editedStyle->getParamValue(TColorStyle::TFilePath_tag(), p)
-                .getWideString()));
-
-        ret = QObject::connect(fileField, SIGNAL(pathChanged()), this,
-                               SLOT(onValueChanged())) &&
-              ret;
-
-        break;
-      }
-      }
-
-      // "reset to default" button
-      if (m_editedStyle->hasParamDefault(p)) {
-        QPushButton *pushButton = new QPushButton;
-        pushButton->setToolTip(tr("Reset to default"));
-        pushButton->setIcon(createQIcon("delete"));
-        pushButton->setFixedSize(24, 24);
-        m_paramsLayout->addWidget(pushButton, p, 2);
-        ret = QObject::connect(pushButton, SIGNAL(clicked(bool)), this,
-                               SLOT(onValueReset())) &&
-              ret;
-      }
-
-      assert(ret);
+      break;
     }
+
+    case TColorStyle::INT: {
+      DVGui::IntField *intField = new DVGui::IntField;
+      layout->addWidget(intField, p, 1);
+
+      int min, max;
+      m_editedStyle->getParamRange(p, min, max);
+
+      intField->setRange(min, max);
+      if (p == TrailStyles::frameOffsetParam &&
+          TrailStyles::isTrail(m_editedStyle.getPointer())) {
+        intField->setObjectName("trailFrameOffset");
+        // Drawing IDs can be sparse or start well above the frame count.
+        // Keep direct numeric entry; a count-limited slider would be
+        // misleading.
+        intField->enableSlider(false);
+        intField->enableRoller(true);
+        const QString help =
+            tr("Source drawing number: 0 keeps the automatic start or "
+               "current cycle. "
+               "A positive number starts at that drawing; Repeat holds it. "
+               "Nonexistent drawing numbers are ignored, not wrapped. "
+               "Affects new strokes only; Frame Range ignores this setting.");
+        intField->setToolTip(help);
+        label->setToolTip(help);
+      }
+
+      ret = QObject::connect(intField, SIGNAL(valueChanged(bool)), this,
+                             SLOT(onValueChanged(bool))) &&
+            ret;
+
+      break;
+    }
+
+    case TColorStyle::ENUM: {
+      QComboBox *comboBox = new QComboBox;
+      if (p == TrailStyles::cycleParam &&
+          TrailStyles::isTrail(m_editedStyle.getPointer()))
+        comboBox->setObjectName("trailCycleMode");
+      layout->addWidget(comboBox, p, 1);
+
+      QStringList items;
+      m_editedStyle->getParamRange(p, items);
+
+      comboBox->addItems(items);
+
+      ret = QObject::connect(comboBox, SIGNAL(currentIndexChanged(int)), this,
+                             SLOT(onValueChanged())) &&
+            ret;
+
+      break;
+    }
+
+    case TColorStyle::DOUBLE: {
+      DVGui::DoubleField *doubleField = new DVGui::DoubleField;
+      layout->addWidget(doubleField, p, 1);
+
+      double min, max;
+      m_editedStyle->getParamRange(p, min, max);
+
+      doubleField->setRange(min, max);
+
+      ret = QObject::connect(doubleField, SIGNAL(valueChanged(bool)), this,
+                             SLOT(onValueChanged(bool))) &&
+            ret;
+
+      break;
+    }
+
+    case TColorStyle::FILEPATH: {
+      DVGui::FileField *fileField = new DVGui::FileField;
+      layout->addWidget(fileField, p, 1);
+
+      QStringList extensions;
+      m_editedStyle->getParamRange(p, extensions);
+
+      fileField->setFileMode(QFileDialog::AnyFile);
+      fileField->setFilters(extensions);
+
+      fileField->setPath(QString::fromStdWString(
+          m_editedStyle->getParamValue(TColorStyle::TFilePath_tag(), p)
+              .getWideString()));
+
+      ret = QObject::connect(fileField, SIGNAL(pathChanged()), this,
+                             SLOT(onValueChanged())) &&
+            ret;
+
+      break;
+    }
+    }
+
+    // "reset to default" button
+    if (m_editedStyle->hasParamDefault(p)) {
+      QPushButton *pushButton = new QPushButton;
+      pushButton->setToolTip(tr("Reset to default"));
+      pushButton->setIcon(createQIcon("delete"));
+      pushButton->setFixedSize(24, 24);
+      layout->addWidget(pushButton, p, 2);
+      ret = QObject::connect(pushButton, SIGNAL(clicked(bool)), this,
+                             SLOT(onValueReset())) &&
+            ret;
+    }
+
+    assert(ret);
   }
 
-  updateValues();
+  return page;
 }
 
 //-----------------------------------------------------------------------------
@@ -2695,6 +2793,14 @@ void SettingsPage::updateValues() {
 
   // Deal with the autofill
   m_autoFillCheckBox->setChecked(m_editedStyle->getFlags() & 1);
+
+  TMyPaintBrushStyle *myPaintStyle =
+      dynamic_cast<TMyPaintBrushStyle *>(m_editedStyle.getPointer());
+  if (myPaintStyle)
+    m_revertMyPaintButton->setEnabled(!myPaintStyle->getBaseValues().empty());
+
+  // Parameter widgets not built yet for this style: done when shown
+  if (!paramsMatchStyle()) return;
 
   int p, pCount = m_editedStyle->getParamCount();
   for (p = 0; p != pCount; ++p) {
@@ -2733,6 +2839,27 @@ void SettingsPage::updateValues() {
 
       comboBox->setCurrentIndex(
           m_editedStyle->getParamValue(TColorStyle::int_tag(), p));
+      if (p == TrailStyles::cycleParam &&
+          TrailStyles::isTrail(m_editedStyle.getPointer())) {
+        const bool available =
+            TrailStyles::frameCount(m_editedStyle.getPointer()) > 1;
+        const QString help =
+            available
+                ? tr("Selects source frames for new Brush strokes. Existing "
+                     "strokes keep "
+                     "their recorded sequence. Frame Range drawing ignores "
+                     "this setting. "
+                     "Off starts each stroke normally; Repeat holds one source "
+                     "frame.")
+                : tr("Trail Cycle requires a loaded multi-frame Trail source. "
+                     "The saved mode is retained until the source is "
+                     "available.");
+        comboBox->setEnabled(available);
+        comboBox->setToolTip(help);
+        QWidget *label = m_paramsLayout->itemAtPosition(p, 0)->widget();
+        label->setEnabled(available);
+        label->setToolTip(help);
+      }
 
       break;
     }
@@ -2773,6 +2900,9 @@ void SettingsPage::onAutofillChanged() {
 //-----------------------------------------------------------------------------
 
 int SettingsPage::getParamIndex(const QWidget *widget) {
+  // Widgets of a page built for another style type can still emit, e.g. when
+  // losing focus as their page is hidden: ignore them.
+  if (!m_editedStyle || !paramsMatchStyle()) return -1;
   int p, pCount = m_paramsLayout->rowCount();
   for (p = 0; p != pCount; ++p)
     for (int c = 0; c < 3; ++c)
@@ -2784,14 +2914,13 @@ int SettingsPage::getParamIndex(const QWidget *widget) {
 //-----------------------------------------------------------------------------
 
 void SettingsPage::onValueReset() {
-  assert(m_editedStyle);
-
   // Extract the parameter index
   QWidget *senderWidget = static_cast<QWidget *>(sender());
   int p                 = getParamIndex(senderWidget);
-
-  assert(0 <= p && p < m_editedStyle->getParamCount());
+  if (p < 0) return;
   m_editedStyle->setParamDefault(p);
+  if (dynamic_cast<TMyPaintBrushStyle *>(m_editedStyle.getPointer()))
+    updateValues();
 
   // Forward the signal to the style editor
   if (!m_updating) emit paramStyleChanged(false);
@@ -2799,14 +2928,64 @@ void SettingsPage::onValueReset() {
 
 //-----------------------------------------------------------------------------
 
-void SettingsPage::onValueChanged(bool isDragging) {
-  assert(m_editedStyle);
+void SettingsPage::onMyPaintRevert() {
+  TMyPaintBrushStyle *myPaintStyle =
+      dynamic_cast<TMyPaintBrushStyle *>(m_editedStyle.getPointer());
+  assert(myPaintStyle);
 
+  myPaintStyle->resetBaseValues();
+  updateValues();
+
+  if (!m_updating) emit paramStyleChanged(false);
+}
+
+//-----------------------------------------------------------------------------
+
+void SettingsPage::onMyPaintSaveAs() {
+  TMyPaintBrushStyle *myPaintStyle =
+      dynamic_cast<TMyPaintBrushStyle *>(m_editedStyle.getPointer());
+  assert(myPaintStyle);
+
+  const TFilePath customDir =
+      ToonzFolder::getLibraryFolder() + "mypaint brushes" + "Custom";
+  if (!QDir().mkpath(customDir.getQString())) {
+    QMessageBox::warning(
+        this, tr("Save MyPaint Brush As"),
+        tr("The Custom MyPaint brush folder could not be created: %1")
+            .arg(customDir.getQString()));
+    return;
+  }
+
+  QString brushName = QString::fromStdString(myPaintStyle->getPath().getName());
+  if (brushName.isEmpty()) brushName = tr("Custom Brush");
+  QFileDialog saveDialog(this, tr("Save MyPaint Brush As"),
+                         customDir.getQString(), tr("MyPaint Brush (*.myb)"));
+  saveDialog.setAcceptMode(QFileDialog::AcceptSave);
+  saveDialog.setFileMode(QFileDialog::AnyFile);
+  saveDialog.setDefaultSuffix("myb");
+  saveDialog.selectFile(brushName + " Copy.myb");
+  if (saveDialog.exec() != QDialog::Accepted) return;
+
+  const QStringList selectedFiles = saveDialog.selectedFiles();
+  if (selectedFiles.isEmpty()) return;
+
+  QString errorMessage;
+  if (!myPaintStyle->saveBrushAs(TFilePath(selectedFiles.front()),
+                                 errorMessage)) {
+    QMessageBox::warning(this, tr("Save MyPaint Brush As"), errorMessage);
+    return;
+  }
+
+  emit myPaintBrushSaved();
+}
+
+//-----------------------------------------------------------------------------
+
+void SettingsPage::onValueChanged(bool isDragging) {
   // Extract the parameter index
   QWidget *senderWidget = static_cast<QWidget *>(sender());
   int p                 = getParamIndex(senderWidget);
-
-  assert(0 <= p && p < m_editedStyle->getParamCount());
+  if (p < 0) return;
 
   // Update the style's parameter value
   switch (m_editedStyle->getParamType(p)) {
@@ -2833,6 +3012,11 @@ void SettingsPage::onValueChanged(bool isDragging) {
     break;
   }
   }
+
+  TMyPaintBrushStyle *myPaintStyle =
+      dynamic_cast<TMyPaintBrushStyle *>(m_editedStyle.getPointer());
+  if (myPaintStyle)
+    m_revertMyPaintButton->setEnabled(!myPaintStyle->getBaseValues().empty());
 
   // Forward the signal to the style editor
   if (!m_updating) emit paramStyleChanged(isDragging);
@@ -2980,6 +3164,8 @@ StyleEditor::StyleEditor(PaletteController *paletteController, QWidget *parent)
                        SLOT(selectStyle(const TColorStyle &)));
   ret = ret && connect(m_settingsPage, SIGNAL(paramStyleChanged(bool)), this,
                        SLOT(onParamStyleChanged(bool)));
+  ret = ret && connect(m_settingsPage, SIGNAL(myPaintBrushSaved()), this,
+                       SLOT(onMyPaintBrushSaved()));
   ret = ret && connect(m_plainColorPage,
                        SIGNAL(colorChanged(const ColorModel &, bool)), this,
                        SLOT(onColorChanged(const ColorModel &, bool)));
@@ -2993,6 +3179,15 @@ StyleEditor::StyleEditor(PaletteController *paletteController, QWidget *parent)
 //-----------------------------------------------------------------------------
 
 StyleEditor::~StyleEditor() {}
+
+//-----------------------------------------------------------------------------
+
+void StyleEditor::onMyPaintBrushSaved() {
+  static_cast<MyPaintBrushStyleChooserPage *>(m_mypaintBrushesStylePage)
+      ->reloadItems();
+}
+
+//-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
 /*
@@ -3247,9 +3442,9 @@ QFrame *StyleEditor::createVectorPage() {
   QFrame *vectorOutsideFrame = new QFrame();
   vectorOutsideFrame->setMinimumWidth(50);
 
-  QPushButton *specialButton     = new QPushButton(tr("Generated"));
-  QPushButton *customButton      = new QPushButton(tr("Trail"));
-  QPushButton *vectorBrushButton = new QPushButton(tr("Vector Brush"));
+  m_specialButton     = new QPushButton(tr("Generated"));
+  m_customButton      = new QPushButton(tr("Trail"));
+  m_vectorBrushButton = new QPushButton(tr("Vector Brush"));
 
   m_vectorsSearchFrame = new QFrame();
   m_vectorsSearchText  = new QLineEdit();
@@ -3258,12 +3453,12 @@ QFrame *StyleEditor::createVectorPage() {
   m_vectorsSearchClear->setSizePolicy(QSizePolicy::Minimum,
                                       QSizePolicy::Preferred);
 
-  specialButton->setCheckable(true);
-  customButton->setCheckable(true);
-  vectorBrushButton->setCheckable(true);
-  specialButton->setChecked(true);
-  customButton->setChecked(true);
-  vectorBrushButton->setChecked(true);
+  m_specialButton->setCheckable(true);
+  m_customButton->setCheckable(true);
+  m_vectorBrushButton->setCheckable(true);
+  m_specialButton->setChecked(true);
+  m_customButton->setChecked(true);
+  m_vectorBrushButton->setChecked(true);
 
   /* ------ layout ------ */
   QVBoxLayout *vectorOutsideLayout = new QVBoxLayout();
@@ -3274,9 +3469,9 @@ QFrame *StyleEditor::createVectorPage() {
     QHBoxLayout *vectorButtonLayout = new QHBoxLayout();
     vectorButtonLayout->setSizeConstraint(QLayout::SetNoConstraint);
     {
-      vectorButtonLayout->addWidget(specialButton);
-      vectorButtonLayout->addWidget(customButton);
-      vectorButtonLayout->addWidget(vectorBrushButton);
+      vectorButtonLayout->addWidget(m_specialButton);
+      vectorButtonLayout->addWidget(m_customButton);
+      vectorButtonLayout->addWidget(m_vectorBrushButton);
     }
     vectorOutsideLayout->addLayout(vectorButtonLayout);
 
@@ -3311,11 +3506,11 @@ QFrame *StyleEditor::createVectorPage() {
 
   /* ------ signal-slot connections ------ */
   bool ret = true;
-  ret      = ret && connect(specialButton, SIGNAL(toggled(bool)), this,
+  ret      = ret && connect(m_specialButton, SIGNAL(toggled(bool)), this,
                             SLOT(onSpecialButtonToggled(bool)));
-  ret      = ret && connect(customButton, SIGNAL(toggled(bool)), this,
+  ret      = ret && connect(m_customButton, SIGNAL(toggled(bool)), this,
                             SLOT(onCustomButtonToggled(bool)));
-  ret      = ret && connect(vectorBrushButton, SIGNAL(toggled(bool)), this,
+  ret      = ret && connect(m_vectorBrushButton, SIGNAL(toggled(bool)), this,
                             SLOT(onVectorBrushButtonToggled(bool)));
   ret =
       ret && connect(m_vectorsSearchText, SIGNAL(textChanged(const QString &)),
@@ -3434,7 +3629,48 @@ void StyleEditor::onMyPaintClearSearch() {
 
 //-----------------------------------------------------------------------------
 
+int StyleEditor::tabIndexForPage(int page) const {
+  if (!m_enabledOnlyFirstTab && !m_enabledFirstAndLastTab)
+    return (page >= 0 && page <= 4) ? page : -1;
+  if (m_enabledFirstAndLastTab) {
+    if (page == 0) return 0;
+    return (page == m_styleChooser->count() - 2) ? 1 : -1;
+  }
+  return (page == 0) ? 0 : -1;
+}
+
+//-----------------------------------------------------------------------------
+
+void StyleEditor::rememberPage(int page) {
+  if (page < 0 || page >= m_styleChooser->count() - 1) return;
+
+  // Do not replace the stored page.
+  bool fullTabSet = !m_enabledOnlyFirstTab && !m_enabledFirstAndLastTab;
+  if (!fullTabSet && page != m_styleChooser->count() - 2) return;
+
+  m_currentPageIndex = page;
+}
+
+//-----------------------------------------------------------------------------
+
+void StyleEditor::applySavedPage() {
+  if (!m_enabled) return;
+  int tab = tabIndexForPage(m_currentPageIndex);
+  if (tab < 0) return;
+  if (m_styleChooser->currentIndex() == m_currentPageIndex &&
+      m_styleBar->currentIndex() == tab)
+    return;
+
+  m_styleBar->blockSignals(true);
+  m_styleBar->setCurrentIndex(tab);
+  m_styleBar->blockSignals(false);
+  m_styleChooser->setCurrentIndex(m_currentPageIndex);
+}
+
+//-----------------------------------------------------------------------------
+
 void StyleEditor::updateTabBar() {
+  m_styleBar->blockSignals(true);
   m_styleBar->clearTabBar();
   if (m_enabled && !m_enabledOnlyFirstTab && !m_enabledFirstAndLastTab) {
     m_styleBar->addSimpleTab(tr("Color"));
@@ -3442,24 +3678,34 @@ void StyleEditor::updateTabBar() {
     m_styleBar->addSimpleTab(tr("Vector"));
     m_styleBar->addSimpleTab(tr("Raster"));
     m_styleBar->addSimpleTab(tr("Settings"));
-  } else if (m_enabled && m_enabledOnlyFirstTab && !m_enabledFirstAndLastTab)
+  } else if (m_enabled && m_enabledOnlyFirstTab && !m_enabledFirstAndLastTab) {
     m_styleBar->addSimpleTab(tr("Color"));
-  else if (m_enabled && !m_enabledOnlyFirstTab && m_enabledFirstAndLastTab) {
+  } else if (m_enabled && !m_enabledOnlyFirstTab && m_enabledFirstAndLastTab) {
     m_styleBar->addSimpleTab(tr("Color"));
     m_styleBar->addSimpleTab(tr("Settings"));
   } else {
+    m_styleBar->blockSignals(false);
     m_styleChooser->setCurrentIndex(m_styleChooser->count() - 1);
     return;
   }
   m_tabBarContainer->layout()->update();
-  m_styleChooser->setCurrentIndex(0);
+
+  int tab = tabIndexForPage(m_currentPageIndex);
+  if (tab < 0) {
+    m_styleBar->setCurrentIndex(0);
+    m_styleBar->blockSignals(false);
+    m_styleChooser->setCurrentIndex(0);
+    return;
+  }
+
+  m_styleBar->blockSignals(false);
+  applySavedPage();
 }
 
 //-----------------------------------------------------------------------------
 
 void StyleEditor::showEvent(QShowEvent *) {
   m_autoButton->setChecked(m_paletteController->isColorAutoApplyEnabled());
-  onStyleSwitched();
   bool ret = true;
   ret      = ret && connect(m_paletteHandle, SIGNAL(colorStyleSwitched()),
                             SLOT(onStyleSwitched()));
@@ -3487,6 +3733,7 @@ void StyleEditor::showEvent(QShowEvent *) {
   onSearchVisible(m_searchAction->isChecked());
   updateOrientationButton();
   assert(ret);
+  QMetaObject::invokeMethod(this, "onStyleSwitched", Qt::QueuedConnection);
 }
 
 //-----------------------------------------------------------------------------
@@ -3524,14 +3771,27 @@ void StyleEditor::onStyleSwitched() {
   TPalette *palette = getPalette();
 
   if (!palette) {
-    // set the current page to empty
-    m_styleChooser->setCurrentIndex(m_styleChooser->count() - 1);
-    enable(false);
     m_colorParameterSelector->clear();
     m_oldStyle    = TColorStyleP();
     m_editedStyle = TColorStyleP();
-
+    m_settingsPage->setStyle(TColorStyleP());
+    TSolidColorStyle emptyStyle(TPixel32::Transparent);
+    m_plainColorPage->setColor(emptyStyle, 0);
+    m_oldColor->setColor(TPixel32::Transparent);
+    m_newColor->setColor(TPixel32::Transparent);
+    m_hexLineEdit->setStyle(emptyStyle, 0);
     m_parent->setWindowTitle(tr("No Style Selected"));
+    if (Preferences::instance()->isRestoreStyleEditorTabEnabled()) {
+      enable(true, false, false);
+      m_autoButton->setEnabled(false);
+      m_applyButton->setEnabled(false);
+      m_oldColor->setEnable(false);
+      m_newColor->setEnable(false);
+      m_hexLineEdit->setEnabled(false);
+    } else {
+      m_styleChooser->setCurrentIndex(m_styleChooser->count() - 1);
+      enable(false);
+    }
     return;
   }
 
@@ -3719,8 +3979,17 @@ void StyleEditor::onColorChanged(const ColorModel &color, bool isDragging) {
 
 void StyleEditor::enable(bool enabled, bool enabledOnlyFirstTab,
                          bool enabledFirstAndLastTab) {
-  if (m_enabled != enabled || m_enabledOnlyFirstTab != enabledOnlyFirstTab ||
-      m_enabledFirstAndLastTab != enabledFirstAndLastTab) {
+  bool flagsChanged = m_enabled != enabled ||
+                      m_enabledOnlyFirstTab != enabledOnlyFirstTab ||
+                      m_enabledFirstAndLastTab != enabledFirstAndLastTab;
+  bool rememberTabs = Preferences::instance()->isRestoreStyleEditorTabEnabled();
+  bool alreadyFullTabs =
+      m_enabled && !m_enabledOnlyFirstTab && !m_enabledFirstAndLastTab;
+  bool enteringFullTabs =
+      enabled && !enabledOnlyFirstTab && !enabledFirstAndLastTab;
+  if (!rememberTabs && enteringFullTabs && !alreadyFullTabs)
+    m_currentPageIndex = 0;
+  if (flagsChanged) {
     m_enabled                = enabled;
     m_enabledOnlyFirstTab    = enabledOnlyFirstTab;
     m_enabledFirstAndLastTab = enabledFirstAndLastTab;
@@ -3734,6 +4003,8 @@ void StyleEditor::enable(bool enabled, bool enabledOnlyFirstTab,
       m_oldColor->setColor(TPixel32::Transparent);
       m_newColor->setColor(TPixel32::Transparent);
     }
+  } else if (m_enabled) {
+    applySavedPage();
   }
 
   // lock button behavior
@@ -3778,6 +4049,7 @@ void StyleEditor::onNewStyleClicked() { applyButtonClicked(); }
 void StyleEditor::setPage(int index) {
   if (!m_enabledFirstAndLastTab) {
     m_styleChooser->setCurrentIndex(index);
+    rememberPage(index);
     return;
   }
 
@@ -3787,6 +4059,7 @@ void StyleEditor::setPage(int index) {
     index = m_styleChooser->count() -
             2;  // 2 because at the end there is a blank page.
   m_styleChooser->setCurrentIndex(index);
+  rememberPage(index);
 }
 
 //-----------------------------------------------------------------------------
@@ -4030,6 +4303,16 @@ void StyleEditor::save(QSettings &settings) const {
   if (m_searchAction->isChecked()) visibleParts |= 0x20;
   settings.setValue("visibleParts", visibleParts);
   settings.setValue("splitterState", m_plainColorPage->getSplitterState());
+  if (Preferences::instance()->isRestoreStyleEditorTabEnabled()) {
+    settings.setValue("currentPage", m_currentPageIndex);
+    if (m_specialButton) {
+      int vectorParts = 0;
+      if (m_specialButton->isChecked()) vectorParts |= 0x01;
+      if (m_customButton->isChecked()) vectorParts |= 0x02;
+      if (m_vectorBrushButton->isChecked()) vectorParts |= 0x04;
+      settings.setValue("vectorParts", vectorParts);
+    }
+  }
 }
 void StyleEditor::load(QSettings &settings) {
   QVariant isVertical = settings.value("isVertical");
@@ -4069,6 +4352,22 @@ void StyleEditor::load(QSettings &settings) {
   QVariant splitterState = settings.value("splitterState");
   if (splitterState.canConvert(QVariant::ByteArray))
     m_plainColorPage->setSplitterState(splitterState.toByteArray());
+  if (Preferences::instance()->isRestoreStyleEditorTabEnabled()) {
+    QVariant currentPage = settings.value("currentPage");
+    if (currentPage.canConvert(QVariant::Int)) {
+      int page = currentPage.toInt();
+      if (page >= 0 && page < m_styleChooser->count() - 1)
+        m_currentPageIndex = page;
+    }
+    QVariant vectorParts = settings.value("vectorParts");
+    if (vectorParts.canConvert(QVariant::Int) && m_specialButton) {
+      int v = vectorParts.toInt();
+      m_specialButton->setChecked(v & 0x01);
+      m_customButton->setChecked(v & 0x02);
+      m_vectorBrushButton->setChecked(v & 0x04);
+    }
+    applySavedPage();
+  }
 }
 
 //-----------------------------------------------------------------------------

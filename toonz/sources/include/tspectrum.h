@@ -17,6 +17,7 @@
 #endif
 
 #ifdef _MSC_VER
+#pragma warning(push)
 #pragma warning(disable : 4251)
 #endif
 
@@ -189,7 +190,7 @@ typedef TSpectrumT<TPixel64> TSpectrum64;
 typedef TSpectrumT<TPixelF> TSpectrumF;
 
 #ifdef _MSC_VER
-#pragma warning(default : 4251)
+#pragma warning(pop)
 #endif
 
 #endif

@@ -26,8 +26,6 @@
 
 #include <string>
 
-#define MAXHOSTNAME 1024
-
 int establish(unsigned short portnum, int &sock);
 int get_connection(int s);
 void fireman(int);
@@ -429,17 +427,11 @@ void TTcpIpServer::sendReply(int socket, const QString &reply) {
 //---------------------------------------------------------------------
 
 int establish(unsigned short portnum, int &sock) {
-  char myname[MAXHOSTNAME + 1];
   struct sockaddr_in sa;
-  struct hostent *hp;
 
-  memset(&sa, 0, sizeof(struct sockaddr_in)); /* clear our address */
-  gethostname(myname, MAXHOSTNAME);           /* who are we? */
-  hp = gethostbyname(myname);                 /* get our address info */
-  if (hp == NULL)                             /* we don't exist !? */
-    return (-1);
-
-  sa.sin_family = hp->h_addrtype; /* this is our host address */
+  // Listen on all interfaces (sin_addr is left as INADDR_ANY).
+  memset(&sa, 0, sizeof(struct sockaddr_in));
+  sa.sin_family = AF_INET;
   sa.sin_port   = htons(portnum); /* this is our port number */
   if ((sock = socket(AF_INET, SOCK_STREAM, 0)) < 0) /* create socket */
   {
