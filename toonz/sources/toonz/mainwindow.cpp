@@ -1130,7 +1130,7 @@ void MainWindow::onAbout() {
     QCheckBox *showDateCheckBox =
         new QCheckBox(tr("Show build date in title"), dialog);
     showDateCheckBox->setChecked(ShowBuildDateInTitle);
-    connect(showDateCheckBox, &QCheckBox::stateChanged, [=](int state) {
+    connect(showDateCheckBox, &QCheckBox::stateChanged, [=, this](int state) {
       bool show            = (state == Qt::Checked);
       ShowBuildDateInTitle = show;
       changeWindowTitle();

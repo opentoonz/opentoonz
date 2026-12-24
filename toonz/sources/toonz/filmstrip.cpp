@@ -1554,7 +1554,7 @@ void FilmstripFrames::createSelectLevelMenu(QMenu *menu) {
         }
         if (active) {
           QAction *action = levelSelectMenu->addAction(levelName);
-          connect(action, &QAction::triggered, [=] { levelSelected(i); });
+          connect(action, &QAction::triggered, [=, this] { levelSelected(i); });
         }
         i++;
       }

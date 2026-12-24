@@ -2017,7 +2017,7 @@ ModeSensitiveBox::ModeSensitiveBox(QWidget *parent, QCheckBox *checkBox)
   m_modes << 1;
   connect(
       checkBox, &QCheckBox::stateChanged, this,
-      [=]() { onModeChanged(checkBox->isChecked() ? 1 : 0); },
+      [=, this]() { onModeChanged(checkBox->isChecked() ? 1 : 0); },
       Qt::AutoConnection);
 }
 

@@ -163,7 +163,7 @@ XDTSImportPopup::XDTSImportPopup(QStringList levelNames, ToonzScene* scene,
 
   // Connect conversion mode change
   connect(m_convertCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-          this, [=](int index) {
+          this, [=, this](int index) {
             convertNAAWidget->setVisible(index == 2);
             adjustSize();
           });

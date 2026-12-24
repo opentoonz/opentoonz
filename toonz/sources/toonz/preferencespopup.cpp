@@ -2312,7 +2312,7 @@ QWidget* PreferencesPopup::createToolsPage() {
     handleSizeSlider->setValue((int)(currentVal * 100.0));
 
     // Divide by 100 before saving to maintain the decimal standard
-    connect(handleSizeSlider, &IntField::valueChanged, [=](bool dragging) {
+    connect(handleSizeSlider, &IntField::valueChanged, [=, this](bool dragging) {
       double decimalVal = handleSizeSlider->getValue() / 100.0;
       Preferences::instance()->setValue(animateToolHandleSize, decimalVal);
       onAnimateToolChanged();

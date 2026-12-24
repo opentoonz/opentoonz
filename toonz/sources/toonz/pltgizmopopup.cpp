@@ -734,7 +734,7 @@ PltGizmoPopup::PltGizmoPopup()
   connect(colorFader, SIGNAL(valueChanged(double)), SLOT(onFade(double)));
 
   // Restore controls without applying a palette color operation.
-  connect(resetButton, &QPushButton::clicked, this, [=]() {
+  connect(resetButton, &QPushButton::clicked, this, [=, this]() {
     luminanceValue->resetToDefault();
     luminanceShift->resetToDefault();
     saturationValue->resetToDefault();
