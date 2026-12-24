@@ -440,7 +440,7 @@ l'immagine)
   }
   /*---------------------------------------------------------------------------*/
   char *TTWAIN_GetVersion(void) {
-    static char version[5 + 1 + 5 + 1 + 32 + 1];
+    static char version[5 + 1 + 5 + 1 + 32 + 1 + 1];
     snprintf(version, sizeof(version), "%d.%d %s",
              TTwainData.sourceId.Version.MajorNum,
              TTwainData.sourceId.Version.MinorNum,

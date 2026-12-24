@@ -125,7 +125,7 @@ struct TPSDHeaderInfo {
   double hres;  // image resource. Horizontal resolution
 
   psdByte colormodepos;
-  int layersCount;
+  unsigned int layersCount;
   int mergedalpha;
   bool linfoBlockEmpty;
   TPSDLayerInfo *linfo;      // array of layer info
@@ -184,7 +184,7 @@ private:
   bool doImageResources();
   bool doLayerAndMaskInfo();
   bool doLayersInfo();
-  bool readLayerInfo(int index);
+  bool readLayerInfo(unsigned int index);
 
   // void doImage(unsigned char *rasP, TPSDLayerInfo *li);
   void doImage(TRasterP &rasP, int layerId);

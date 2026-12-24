@@ -222,14 +222,14 @@ bool TPSDReader::doLayersInfo() {
   if (!m_headerInfo.linfoBlockEmpty) {
     m_headerInfo.linfo = (TPSDLayerInfo *)mycalloc(
         m_headerInfo.layersCount, sizeof(struct TPSDLayerInfo));
-    int i = 0;
+    unsigned int i = 0;
     for (i = 0; i < m_headerInfo.layersCount; i++) {
       readLayerInfo(i);
     }
   }
   return true;
 }
-bool TPSDReader::readLayerInfo(int i) {
+bool TPSDReader::readLayerInfo(unsigned int i) {
   psdByte chlen, extralen, extrastart;
   int j, chid, namelen;
   TPSDLayerInfo *li = m_headerInfo.linfo + i;
@@ -296,7 +296,7 @@ bool TPSDReader::readLayerInfo(int i) {
 
     // layer name
     li->nameno = (char *)malloc(16);
-    snprintf(li->nameno, 16, "layer%d", i + 1);
+    snprintf(li->nameno, 16, "layer%u", (i + 1));
     namelen  = fgetc(m_file);
     li->name = (char *)mymalloc(NEXT4(namelen + 1));
     fread(li->name, 1, NEXT4(namelen + 1) - 1, m_file);
