@@ -2088,14 +2088,13 @@ void TCellSelection::pasteCells() {
     }
   }
   // Raster Time
-  // See if an image was copied from outside OpenToonz
-  QImage clipImage = clipboard->image();
-  // See if the clipboard contains rasterData
   const RasterImageData *rasterImageData =
       dynamic_cast<const RasterImageData *>(mimeData);
-  // StrokesData also carries an image for other applications. Do not paste
-  // that preview as a second raster drawing after pasting the vector strokes.
-  if (!strokesData && (rasterImageData || clipImage.height() > 0)) {
+  // Native selections also publish an image for other applications. Only
+  // use that image when there is no native drawing to paste.
+  QImage clipImage;
+  if (!strokesData && !rasterImageData) clipImage = clipboard->image();
+  if (!strokesData && (rasterImageData || !clipImage.isNull())) {
     if (isEmpty()) return;
     // Prevent pasting raster images into the camera column (c0 < 0)
     if (c0 < 0) {
