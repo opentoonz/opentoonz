@@ -875,9 +875,8 @@ int main(int argc, char *argv[]) {
       dstFilePath = scene->getProperties()->getOutputProperties()->getPath();
       if (dstFilePath == TFilePath())
         dstFilePath = TFilePath("+outputs") + "$scenename.tif";
-      else if (dstFilePath.getName() == "")
-        dstFilePath = (dstFilePath.getParentDir() + scene->getSceneName())
-                          .withType(dstFilePath.getType());
+      else
+        dstFilePath = scene->applySceneName(dstFilePath);
     }
 
     dstFilePath = scene->decodeFilePath(dstFilePath);
