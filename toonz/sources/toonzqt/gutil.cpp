@@ -225,6 +225,12 @@ SvgRenderParams calculateSvgRenderParams(const QSize &desiredSize,
 
 QPixmap svgToPixmap(const QString &svgFilePath, QSize size,
                     Qt::AspectRatioMode aspectRatioMode, QColor bgColor) {
+  return svgToPixmap(svgFilePath, size, aspectRatioMode, bgColor, nullptr);
+}
+
+QPixmap svgToPixmap(const QString &svgFilePath, QSize size,
+                    Qt::AspectRatioMode aspectRatioMode, QColor bgColor,
+                    const QWidget *target) {
   if (svgFilePath.isEmpty()) return QPixmap();
 
   QSvgRenderer svgRenderer(svgFilePath);
@@ -235,7 +241,7 @@ QPixmap svgToPixmap(const QString &svgFilePath, QSize size,
     return QPixmap();
   }
 
-  static qreal devPixRatio = getHighestDevicePixelRatio();
+  const qreal devPixRatio = getDevicePixelRatio(target);
   if (!size.isEmpty()) size *= devPixRatio;
 
   QSize imageSize = svgRenderer.defaultSize() * devPixRatio;

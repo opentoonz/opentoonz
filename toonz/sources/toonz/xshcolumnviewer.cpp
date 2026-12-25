@@ -760,7 +760,7 @@ QPixmap ColumnArea::buttonIcon(const QString &path, const QSize &size,
                           .arg(path);
   if (auto *icon = m_buttonIcons.object(key)) return *icon;
 
-  QPixmap icon = svgToPixmap(path, size, Qt::KeepAspectRatio, bg);
+  QPixmap icon = svgToPixmap(path, size, Qt::KeepAspectRatio, bg, this);
   if (!icon.isNull()) m_buttonIcons.insert(key, new QPixmap(icon));
   return icon;
 }
