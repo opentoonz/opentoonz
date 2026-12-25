@@ -750,6 +750,23 @@ const bool ColumnArea::isControlPressed() { return isCtrlPressed; }
 
 //-----------------------------------------------------------------------------
 
+QPixmap ColumnArea::buttonIcon(const QString &path, const QSize &size,
+                               const QColor &bg) {
+  const QString key = QStringLiteral("%1:%2:%3:%4:%5")
+                          .arg(size.width())
+                          .arg(size.height())
+                          .arg(devicePixelRatioF())
+                          .arg(bg.rgba())
+                          .arg(path);
+  if (auto *icon = m_buttonIcons.object(key)) return *icon;
+
+  QPixmap icon = svgToPixmap(path, size, Qt::KeepAspectRatio, bg);
+  if (!icon.isNull()) m_buttonIcons.insert(key, new QPixmap(icon));
+  return icon;
+}
+
+//-----------------------------------------------------------------------------
+
 ColumnArea::DrawHeader::DrawHeader(ColumnArea *nArea, QPainter &nP, int nCol)
     : area(nArea), p(nP), col(nCol), reservedLevel(nullptr) {
   m_viewer = area->m_viewer;
@@ -963,8 +980,7 @@ void ColumnArea::DrawHeader::drawEye() const {
       buttonType == PREVIEW_OFF_XSHBUTTON)
     return;
 
-  QPixmap icon =
-      svgToPixmap(svgFilePath, eyeRect.size(), Qt::KeepAspectRatio, bgColor);
+  QPixmap icon = area->buttonIcon(svgFilePath, eyeRect.size(), bgColor);
 
   p.drawPixmap(eyeRect, icon);
 }
@@ -1008,8 +1024,8 @@ void ColumnArea::DrawHeader::drawPreviewToggle(int opacity) const {
       buttonType == CAMSTAND_OFF_XSHBUTTON)
     return;
 
-  QPixmap icon = svgToPixmap(svgFilePath, tableViewImgRect.size(),
-                             Qt::KeepAspectRatio, bgColor);
+  QPixmap icon =
+      area->buttonIcon(svgFilePath, tableViewImgRect.size(), bgColor);
 
   p.drawPixmap(tableViewImgRect, icon);
 }
@@ -1049,8 +1065,8 @@ void ColumnArea::DrawHeader::drawUnifiedViewToggle(int opacity) const {
   if (o->flag(PredefinedFlag::PREVIEW_LAYER_AREA_BORDER))
     p.drawRect(unifiedViewRect);
 
-  QPixmap icon = svgToPixmap(svgFilePath, unifiedViewImgRect.size(),
-                             Qt::KeepAspectRatio, bgColor);
+  QPixmap icon =
+      area->buttonIcon(svgFilePath, unifiedViewImgRect.size(), bgColor);
 
   p.drawPixmap(unifiedViewImgRect, icon);
 }
@@ -1090,8 +1106,7 @@ void ColumnArea::DrawHeader::drawLock() const {
       buttonType == LOCK_OFF_XSHBUTTON)
     return;
 
-  QPixmap icon = svgToPixmap(svgFilePath, lockModeImgRect.size(),
-                             Qt::KeepAspectRatio, bgColor);
+  QPixmap icon = area->buttonIcon(svgFilePath, lockModeImgRect.size(), bgColor);
 
   p.drawPixmap(lockModeImgRect, icon);
 }
@@ -1130,8 +1145,7 @@ void ColumnArea::DrawHeader::drawConfig() const {
   if (zColumn || column->getPaletteColumn() || column->getSoundTextColumn())
     return;
 
-  QPixmap icon = svgToPixmap(svgIconPath, configImgRect.size(),
-                             Qt::KeepAspectRatio, bgColor);
+  QPixmap icon = area->buttonIcon(svgIconPath, configImgRect.size(), bgColor);
 
   p.drawPixmap(configImgRect, icon);
 }
@@ -2775,6 +2789,7 @@ void ColumnArea::mouseMoveEvent(QMouseEvent *event) {
 //-----------------------------------------------------------------------------
 
 bool ColumnArea::event(QEvent *event) {
+  if (event->type() == QEvent::StyleChange) m_buttonIcons.clear();
   if (event->type() == QEvent::ToolTip) {
     if (!m_tooltip.isEmpty())
       QToolTip::showText(mapToGlobal(m_pos), m_tooltip);
