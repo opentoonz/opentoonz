@@ -104,7 +104,7 @@ protected:
 public:
   Qualifier(std::string name, std::string help)
       : UsageElement(name, help), m_switcher(false){};
-  ~Qualifier() {};
+  ~Qualifier(){};
 
   bool isSwitcher() const override { return m_switcher; };
 
@@ -188,7 +188,7 @@ class ArgumentT final : public Argument {
 
 public:
   ArgumentT(std::string name, std::string help) : Argument(name, help) {};
-  ~ArgumentT() {};
+  ~ArgumentT(){};
   operator T() const { return m_value; };
   T getValue() const { return m_value; };
 
