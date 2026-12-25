@@ -6,6 +6,7 @@
 #include "tpalette.h"
 #include "trasterfx.h"
 #include <set>
+#include <QSet>
 
 #undef DVAPI
 #undef DVVAR
@@ -36,9 +37,12 @@ DVAPI TRectD convertRasterToWorld(const TRect area, const TToonzImageP ti);
 // Se e' vero selective, disegna solo sulle zone senza altri ink.
 // Se e' vero filled, riempe le parti chiuse (sempre con inkId).
 // ritorna la bounding box (coordinate image) dell'area modificata
+// With isPaletteOrder, selective keeps only the inks in aboveStyleIds.
 DVAPI TRect addInkStroke(const TToonzImageP &ti, TStroke *stroke, int inkId,
                          bool selective, bool filled, TRectD clip = TRectD(),
-                         bool doAntialiasing = true);
+                         bool doAntialiasing            = true,
+                         bool isPaletteOrder            = false,
+                         const QSet<int> &aboveStyleIds = QSet<int>());
 
 //-------------------------------------------------------------------
 

@@ -26,6 +26,7 @@
 // Qt includes
 #include <QString>
 #include <QMenu>
+#include <QSet>
 
 #undef DVAPI
 #undef DVVAR
@@ -61,6 +62,13 @@ typedef std::vector<TThickQuadratic *> ArrayOfTQ;
 typedef std::vector<double> ArrayOfDouble;
 typedef ArrayOfTQ::iterator itATQ;
 typedef ArrayOfTQ::const_iterator citATQ;
+
+//! Draw Order option of the Brush and Geometric tools.
+enum DrawOrder { OverAll = 0, UnderAll, PaletteOrder };
+
+//! Collects the ids of the styles placed before \b styleId in the palette.
+void DVAPI getAboveStyleIdSet(int styleId, const TPaletteP &palette,
+                              QSet<int> &aboveStyles);
 
 // inserito per rendere piu' piccolo il numero di punti delle stroke
 // ricampionate
@@ -332,14 +340,15 @@ public:
 class UndoRasterPencil : public TRasterUndo {
 protected:
   TStroke *m_stroke;
-  bool m_selective, m_filled, m_doAntialias;
+  DrawOrder m_drawOrder;
+  bool m_filled, m_doAntialias;
 
   /*-- HistoryにPrimitive名を表示するため --*/
   std::string m_primitiveName;
 
 public:
   UndoRasterPencil(TXshSimpleLevel *level, const TFrameId &frameId,
-                   TStroke *stroke, bool selective, bool filled,
+                   TStroke *stroke, DrawOrder drawOrder, bool filled,
                    bool doAntialias, bool createdFrame, bool createdLevel,
                    std::string primitiveName);
   ~UndoRasterPencil();

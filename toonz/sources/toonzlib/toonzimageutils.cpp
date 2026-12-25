@@ -206,10 +206,12 @@ TRectD ToonzImageUtils::convertRasterToWorld(const TRect area,
 
 // overlaying inks, blend inks always "lose" on normal inks
 
-static TRect fastAddInkStroke(
-    const TToonzImageP &ti, TStroke *stroke, int inkId, bool selective,
-    bool filled, TRectD clip, bool doAntialiasing = true,
-    const std::set<int> &blendInks = std::set<int>()) {
+static TRect fastAddInkStroke(const TToonzImageP &ti, TStroke *stroke,
+                              int inkId, bool selective, bool filled,
+                              TRectD clip, bool doAntialiasing = true,
+                              const std::set<int> &blendInks = std::set<int>(),
+                              bool isPaletteOrder            = false,
+                              const QSet<int> &aboveStyleIds = QSet<int>()) {
   TRasterCM32P ras = ti->getRaster();
   TOfflineGL *gl   = 0;
 
@@ -225,6 +227,12 @@ static TRect fastAddInkStroke(
   outRas->lock();
   glRas->lock();
   bool isBlendInkUp = (blendInks.find(inkId) != blendInks.end());
+  // Selective (Under All) keeps every line; Palette Order only the lines whose
+  // style is above inkId in the palette.
+  auto canDrawOn = [&](const TPixelCM32 *pix) {
+    return !selective || !pix->isPureInk() ||
+           (isPaletteOrder && !aboveStyleIds.contains(pix->getInk()));
+  };
   for (int y = 0; y < outRas->getLy(); ++y) {
     TPixel32 *inPix    = glRas->pixels(y);
     TPixelCM32 *outPix = outRas->pixels(y);
@@ -251,10 +259,10 @@ static TRect fastAddInkStroke(
         //  c)  ...
         if ((upTone <= dnTone) &&
             ((outPix->getInk() == inkId) || (upTone != 255)) &&
-            (!selective || !outPix->isPureInk()))
+            canDrawOn(outPix))
           *outPix = TPixelCM32(inkId, outPix->getPaint(), upTone);
       } else {
-        if (!selective || !outPix->isPureInk()) {
+        if (canDrawOn(outPix)) {
           // if(upTone<=192 && upTone<=dnTone)
           if (upTone == 0) *outPix = TPixelCM32(inkId, outPix->getPaint(), 0);
         }
@@ -271,12 +279,15 @@ static TRect fastAddInkStroke(
 // clip in coordinate world (cioe' della stroke)
 TRect ToonzImageUtils::addInkStroke(const TToonzImageP &ti, TStroke *stroke,
                                     int inkId, bool selective, bool filled,
-                                    TRectD clip, bool doAntialiasing) {
+                                    TRectD clip, bool doAntialiasing,
+                                    bool isPaletteOrder,
+                                    const QSet<int> &aboveStyleIds) {
   TStroke *s      = new TStroke(*stroke);
   TPoint tiCenter = ti->getRaster()->getCenter();
   s->transform(TTranslation(tiCenter.x, tiCenter.y));
   TRect rect =
-      fastAddInkStroke(ti, s, inkId, selective, filled, clip, doAntialiasing);
+      fastAddInkStroke(ti, s, inkId, selective, filled, clip, doAntialiasing,
+                       std::set<int>(), isPaletteOrder, aboveStyleIds);
   rect -= tiCenter;
   return rect;
 }
