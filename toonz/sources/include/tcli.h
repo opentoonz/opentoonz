@@ -59,8 +59,8 @@ class UsageError {
   std::string m_msg;
 
 public:
-  UsageError(std::string msg) : m_msg(msg) {};
-  ~UsageError() {};
+  UsageError(std::string msg) : m_msg(msg){};
+  ~UsageError(){};
   std::string getError() const { return m_msg; };
 };
 
@@ -73,7 +73,7 @@ protected:
 
 public:
   UsageElement(std::string name, std::string help);
-  virtual ~UsageElement() {};
+  virtual ~UsageElement(){};
   std::string getName() const { return m_name; };
   bool isSelected() const { return m_selected; };
   void select() { m_selected = true; };
@@ -103,7 +103,7 @@ protected:
 
 public:
   Qualifier(std::string name, std::string help)
-      : UsageElement(name, help), m_switcher(false) {};
+      : UsageElement(name, help), m_switcher(false){};
   ~Qualifier() {};
 
   bool isSwitcher() const override { return m_switcher; };
@@ -119,9 +119,8 @@ public:
 
 class DVAPI SimpleQualifier : public Qualifier {
 public:
-  SimpleQualifier(std::string name, std::string help)
-      : Qualifier(name, help) {};
-  ~SimpleQualifier() {};
+  SimpleQualifier(std::string name, std::string help) : Qualifier(name, help){};
+  ~SimpleQualifier(){};
   void fetch(int index, int &argc, char *argv[]) override;
   void dumpValue(std::ostream &out) const override;
   void resetValue() override;
@@ -134,7 +133,7 @@ public:
   Switcher(std::string name, std::string help) : SimpleQualifier(name, help) {
     m_switcher = true;
   };
-  ~Switcher() {};
+  ~Switcher(){};
 };
 
 //---------------------------------------------------------
@@ -145,8 +144,8 @@ class QualifierT final : public Qualifier {
 
 public:
   QualifierT(std::string name, std::string help)
-      : Qualifier(name, help), m_value() {};
-  ~QualifierT() {};
+      : Qualifier(name, help), m_value(){};
+  ~QualifierT(){};
 
   T getValue() const { return m_value; };
 
@@ -174,8 +173,8 @@ public:
 
 class DVAPI Argument : public UsageElement {
 public:
-  Argument(std::string name, std::string help) : UsageElement(name, help) {};
-  ~Argument() {};
+  Argument(std::string name, std::string help) : UsageElement(name, help){};
+  ~Argument(){};
   virtual void fetch(int index, int &argc, char *argv[]);
   virtual bool assign(char *) = 0;
   bool isArgument() const override { return true; };
@@ -211,8 +210,8 @@ protected:
 
 public:
   MultiArgument(std::string name, std::string help)
-      : Argument(name, help), m_count(0), m_index(0) {};
-  ~MultiArgument() {};
+      : Argument(name, help), m_count(0), m_index(0){};
+  ~MultiArgument(){};
   int getCount() const { return m_count; };
 
   void fetch(int index, int &argc, char *argv[]) override;
@@ -297,7 +296,7 @@ DVAPI UsageLine operator+(UsageElement &a, UsageElement &b);
 class DVAPI Optional final : public UsageLine {
 public:
   Optional(const UsageLine &ul);
-  ~Optional() {};
+  ~Optional(){};
 };
 
 //---------------------------------------------------------
@@ -352,7 +351,7 @@ class DVAPI RangeQualifier final : public Qualifier {
 
 public:
   RangeQualifier();
-  ~RangeQualifier() {};
+  ~RangeQualifier(){};
 
   int getFrom() const { return m_from; };
   int getTo() const { return m_to; };
