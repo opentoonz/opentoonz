@@ -1573,12 +1573,17 @@ TFilePath ToonzScene::applySceneName(const TFilePath &fp) const {
   // pct is a "level" format (has quicktime settings) but consists of multiple
   // frames
   std::string type = fp.getType();
-  bool isSequence  = TFileType::getInfo(fp) == TFileType::RASTER_IMAGE ||
-                    type == "pct" || type == "pic" || type == "pict";
+  bool isSequence =
+      TFileType::getInfoFromExtension(type) == TFileType::RASTER_IMAGE ||
+      type == "pct" || type == "pic" || type == "pict";
 
-  // The empty frame must be there before the name is set
-  return (isSequence ? fp.withFrame(TFrameId::EMPTY_FRAME) : fp)
-      .withName(getSceneName());
+  if (!isSequence) return fp.withName(getSceneName());
+
+  // The empty frame must be there before the name is set. It is set again
+  // afterwards because "#" (no separator) can't follow a name ending in a digit
+  return fp.withFrame(TFrameId::EMPTY_FRAME)
+      .withName(getSceneName())
+      .withFrame(TFrameId::EMPTY_FRAME);
 }
 
 //-----------------------------------------------------------------------------
