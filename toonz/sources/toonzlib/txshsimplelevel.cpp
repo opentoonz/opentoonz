@@ -1429,20 +1429,26 @@ void TXshSimpleLevel::save() {
 
 //-----------------------------------------------------------------------------
 
-static void saveBackup(TFilePath path) {
+static void saveBackup(TFilePath path, bool onlyIfMissing = false) {
   if (path.isLevelName()) {
     TFilePathSet files =
         TSystem::readDirectory(path.getParentDir(), false, true);
     for (TFilePathSet::iterator file = files.begin(); file != files.end();
          ++file) {
-      if (file->getLevelName() == path.getLevelName()) saveBackup(*file);
+      if (file->getLevelName() == path.getLevelName())
+        saveBackup(*file, onlyIfMissing);
     }
     return;
   }
 
-  int totalBackups = Preferences::instance()->getBackupKeepCount();
-  totalBackups -= 1;
   TFilePath backup = path.withType(path.getType() + ".bak");
+  if (onlyIfMissing) {
+    if (!TSystem::doesExistFileOrLevel(backup))
+      TSystem::copyFile(backup, path, false);
+    return;
+  }
+
+  int totalBackups = Preferences::instance()->getBackupKeepCount() - 1;
   TFilePath prevBackup =
       path.withType(path.getType() + ".bak" + std::to_string(totalBackups));
   while (--totalBackups >= 0) {
@@ -1464,6 +1470,14 @@ static void saveBackup(TFilePath path) {
     TSystem::copyFileOrLevel_throw(backup, path);
   } catch (...) {
   }
+}
+
+//-----------------------------------------------------------------------------
+
+void TXshSimpleLevel::saveMissingBackup(const TFilePath& path) const {
+  if (Preferences::instance()->isBackupEnabled() &&
+      !getProperties()->isStopMotionLevel())
+    saveBackup(path, true);
 }
 
 //-----------------------------------------------------------------------------

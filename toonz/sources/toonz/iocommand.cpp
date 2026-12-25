@@ -1844,7 +1844,7 @@ bool IoCmd::saveNonSceneFiles(int flags) {
 
   bool result = false;
   try {
-    result = resources.save(scene->getScenePath(), !isAutosave);
+    result = resources.save(scene->getScenePath(), !isAutosave, !isAutosave);
     if (result) resources.updatePaths();
     FullColorPalette::instance()->savePalette(scene);
   } catch (...) {
