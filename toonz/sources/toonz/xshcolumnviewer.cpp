@@ -963,8 +963,8 @@ void ColumnArea::DrawHeader::drawEye() const {
       buttonType == PREVIEW_OFF_XSHBUTTON)
     return;
 
-  QPixmap icon =
-      svgToPixmap(svgFilePath, eyeRect.size(), Qt::KeepAspectRatio, bgColor);
+  QPixmap icon = svgToPixmap(svgFilePath, eyeRect.size(), Qt::KeepAspectRatio,
+                             bgColor, area);
 
   p.drawPixmap(eyeRect, icon);
 }
@@ -1009,7 +1009,7 @@ void ColumnArea::DrawHeader::drawPreviewToggle(int opacity) const {
     return;
 
   QPixmap icon = svgToPixmap(svgFilePath, tableViewImgRect.size(),
-                             Qt::KeepAspectRatio, bgColor);
+                             Qt::KeepAspectRatio, bgColor, area);
 
   p.drawPixmap(tableViewImgRect, icon);
 }
@@ -1050,7 +1050,7 @@ void ColumnArea::DrawHeader::drawUnifiedViewToggle(int opacity) const {
     p.drawRect(unifiedViewRect);
 
   QPixmap icon = svgToPixmap(svgFilePath, unifiedViewImgRect.size(),
-                             Qt::KeepAspectRatio, bgColor);
+                             Qt::KeepAspectRatio, bgColor, area);
 
   p.drawPixmap(unifiedViewImgRect, icon);
 }
@@ -1091,7 +1091,7 @@ void ColumnArea::DrawHeader::drawLock() const {
     return;
 
   QPixmap icon = svgToPixmap(svgFilePath, lockModeImgRect.size(),
-                             Qt::KeepAspectRatio, bgColor);
+                             Qt::KeepAspectRatio, bgColor, area);
 
   p.drawPixmap(lockModeImgRect, icon);
 }
@@ -1131,7 +1131,7 @@ void ColumnArea::DrawHeader::drawConfig() const {
     return;
 
   QPixmap icon = svgToPixmap(svgIconPath, configImgRect.size(),
-                             Qt::KeepAspectRatio, bgColor);
+                             Qt::KeepAspectRatio, bgColor, area);
 
   p.drawPixmap(configImgRect, icon);
 }

@@ -109,6 +109,11 @@ svgToPixmap(const QString &svgFilePath, QSize size = QSize(),
             Qt::AspectRatioMode aspectRatioMode = Qt::IgnoreAspectRatio,
             QColor bgColor                      = Qt::transparent);
 
+// Render for the target widget's current screen, including fractional scales.
+QPixmap DVAPI svgToPixmap(const QString &svgFilePath, QSize size,
+                          Qt::AspectRatioMode aspectRatioMode, QColor bgColor,
+                          const QWidget *target);
+
 //-----------------------------------------------------------------------------
 
 QImage DVAPI
