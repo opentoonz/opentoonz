@@ -187,7 +187,7 @@ class ArgumentT final : public Argument {
   T m_value;
 
 public:
-  ArgumentT(std::string name, std::string help) : Argument(name, help) {};
+  ArgumentT(std::string name, std::string help) : Argument(name, help){};
   ~ArgumentT(){};
   operator T() const { return m_value; };
   T getValue() const { return m_value; };
