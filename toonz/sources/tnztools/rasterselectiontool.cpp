@@ -20,7 +20,11 @@ using namespace DragSelectionTool;
 //-----------------------------------------------------------------------------
 
 RasterFreeDeformer::RasterFreeDeformer(TRasterP ras)
-    : FreeDeformer(), m_ras(ras), m_newRas(), m_noAntialiasing(false) {
+    : FreeDeformer()
+    , m_ras(ras)
+    , m_newRas()
+    , m_noAntialiasing(false)
+    , m_preventJaggies(false) {
   TRect r       = ras->getBounds();
   m_originalP00 = convert(r.getP00());
   m_originalP11 = convert(r.getP11());
@@ -69,6 +73,15 @@ void RasterFreeDeformer::deformImage() {
                              p01, p11);
 
   TRect destRect(tfloor(x0), tfloor(y0), tceil(x1) - 1, tceil(y1) - 1);
+
+  if (m_preventJaggies) {
+    if (!m_outlines) m_outlines.reset(new TAliasedOutlines(m_ras));
+    if (TRasterP ras = m_outlines->fill(p00, p10, p01, p11, destRect)) {
+      m_newRas = ras;
+      return;
+    }
+  }
+
   if (TRasterCM32P ras = (TRasterCM32P)m_ras)
     m_newRas = TRasterCM32P(destRect.getLx(), destRect.getLy());
   else if (TRaster32P ras = (TRaster32P)m_ras)
@@ -76,7 +89,8 @@ void RasterFreeDeformer::deformImage() {
   TRasterP newRas(m_newRas);  // Someway, conversion from TRasterCM32P to
                               // TRasterP is not automatic
   distort(newRas, m_ras, dist, destRect.getP00(),
-          m_noAntialiasing ? TRop::ClosestPixel : TRop::Bilinear);
+          m_noAntialiasing || m_preventJaggies ? TRop::ClosestPixel
+                                               : TRop::Bilinear);
 }
 
 //=============================================================================
@@ -260,6 +274,7 @@ void DragSelectionTool::RasterDeformTool::applyTransform(FourPoints bbox,
   if (!freeDeformer) return;
   freeDeformer->setNoAntialiasing(tool->getNoAntialiasingValue() |
                                   onFastDragging);
+  freeDeformer->setPreventJaggies(tool->getPreventJaggiesValue());
   freeDeformer->setPoints(realBbox.getP00(), realBbox.getP10(),
                           realBbox.getP11(), realBbox.getP01());
   freeDeformer->deformImage();
@@ -461,6 +476,7 @@ void DragSelectionTool::RasterScaleTool::leftButtonUp(const TPointD &pos,
 
 TEnv::IntVar ModifySavebox("ModifySavebox", 0);
 TEnv::IntVar NoAntialiasing("NoAntialiasing", 0);
+TEnv::IntVar PreventJaggies("PreventJaggies", 0);
 
 //=============================================================================
 // RasterSelectionTool
@@ -471,9 +487,11 @@ RasterSelectionTool::RasterSelectionTool(int targetType)
     , m_transformationCount(0)
     , m_selectionFreeDeformer(0)
     , m_noAntialiasing("No Antialiasing", false)
+    , m_preventJaggies("Prevent Jaggies", false)
     , m_modifySavebox("Modify Savebox", false)
     , m_setSaveboxTool(0) {
   m_prop.bind(m_noAntialiasing);
+  m_prop.bind(m_preventJaggies);
   m_rasterSelection.setView(this);
   if (m_targetType & ToonzImage) {
     m_setSaveboxTool = new SetSaveboxTool(this);
@@ -779,12 +797,13 @@ void RasterSelectionTool::drawFloatingSelection() {
       TTool::getApplication()->getCurrentTool()->getTool()->getPixelSize();
 
   TAffine aff = m_rasterSelection.getTransformation();
-  glPushMatrix();
-  tglMultMatrix(aff);
 
   // draw m_floatingSelection
   if (isFloating()) {
-    TRasterP floatingSelection = m_rasterSelection.getFloatingSelection();
+    TPoint pos;
+    TRasterP transformed = m_rasterSelection.getFloatingWithoutJaggies(pos);
+    TRasterP floatingSelection =
+        transformed ? transformed : m_rasterSelection.getFloatingSelection();
     TImageP app;
     if (TRasterCM32P toonzRas = (TRasterCM32P)(floatingSelection))
       app = TToonzImageP(toonzRas, toonzRas->getBounds());
@@ -793,14 +812,25 @@ void RasterSelectionTool::drawFloatingSelection() {
     if (TRasterGR8P grRas = (TRasterGR8P)(floatingSelection))
       app = TRasterImageP(grRas);
     app->setPalette(m_rasterSelection.getCurrentImage()->getPalette());
-    FourPoints points = getBBox() * aff.inv();
-    TRectD bbox       = points.getBox();
-    TPointD center((bbox.getP00() + bbox.getP11()) * 0.5);
+    TAffine placement;
+    if (transformed) {
+      TImageP image       = m_rasterSelection.getCurrentImage();
+      TPointD imageCenter = image->raster()->getCenterD();
+      placement =
+          TTranslation(convert(pos) - imageCenter + transformed->getCenterD());
+    } else {
+      FourPoints points = getBBox() * aff.inv();
+      TRectD bbox       = points.getBox();
+      placement = aff * TTranslation((bbox.getP00() + bbox.getP11()) * 0.5);
+    }
     if (TToonzImageP ti = (TToonzImageP)app)
-      GLRasterPainter::drawRaster(TTranslation(center), ti, false);
+      GLRasterPainter::drawRaster(placement, ti, false);
     if (TRasterImageP ri = (TRasterImageP)app)
-      GLRasterPainter::drawRaster(TTranslation(center), ri, true);
+      GLRasterPainter::drawRaster(placement, ri, true);
   }
+
+  glPushMatrix();
+  tglMultMatrix(aff);
 
   std::vector<TStroke> strokes = m_rasterSelection.getStrokes();
   int i;
@@ -929,6 +959,8 @@ void RasterSelectionTool::doOnActivate() {
   m_rasterSelection.selectNone();
   m_noAntialiasing.setValue(NoAntialiasing);
   m_rasterSelection.setNoAntialiasing(m_noAntialiasing.getValue());
+  m_preventJaggies.setValue(PreventJaggies);
+  m_rasterSelection.setPreventJaggies(m_preventJaggies.getValue());
 
   TTool::getApplication()
       ->getCurrentTool()
@@ -1027,6 +1059,11 @@ bool RasterSelectionTool::onPropertyChanged(std::string propertyName) {
     NoAntialiasing = m_noAntialiasing.getValue() ? 1 : 0;
     m_rasterSelection.setNoAntialiasing(m_noAntialiasing.getValue());
   }
+  if (propertyName == m_preventJaggies.getName()) {
+    PreventJaggies = m_preventJaggies.getValue() ? 1 : 0;
+    m_rasterSelection.setPreventJaggies(m_preventJaggies.getValue());
+    invalidate();
+  }
 
   return true;
 }
@@ -1038,6 +1075,7 @@ void RasterSelectionTool::updateTranslation() {
     m_modifySavebox.setQStringName(tr("Modify Savebox"));
 
   m_noAntialiasing.setQStringName(tr("No Antialiasing"));
+  m_preventJaggies.setQStringName(tr("Prevent Jaggies"));
   SelectionTool::updateTranslation();
 }
 

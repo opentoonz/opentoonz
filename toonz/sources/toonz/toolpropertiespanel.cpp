@@ -6237,7 +6237,7 @@ void ToolPropertiesPanel::createGeometricProperties() {
 //   All variants: Type (Rect / Freehand / Polyline)
 //   Vector:  + Mode | Include Intersection | Preserve Thickness |
 //              Cap | Join | Miter (group outlineProps)
-//   Raster:  + No Antialiasing
+//   Raster:  + No Antialiasing | Prevent Jaggies
 //   Toonz Raster: + Modify Savebox
 //=============================================================================
 
@@ -6272,8 +6272,9 @@ void ToolPropertiesPanel::createSelectionProperties() {
   createBoolProperty(tr("Include Intersection"), "Include Intersection");
   createBoolProperty(tr("Preserve Thickness"), "Preserve Thickness");
 
-  // ── 5. No Antialiasing (raster only) ────────────────────────────────────
+  // ── 5. No Antialiasing, Prevent Jaggies (raster only) ───────────────────
   createBoolProperty(tr("No Antialiasing"), "No Antialiasing");
+  createBoolProperty(tr("Prevent Jaggies"), "Prevent Jaggies");
 
   // ── Transform — single 5-column grid (mockup: aligned fields)
   {

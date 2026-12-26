@@ -1157,6 +1157,12 @@ SelectionToolOptionsBox::SelectionToolOptionsBox(QWidget *parent, TTool *tool,
     if (modifySetSaveboxProp)
       m_setSaveboxCheckbox =
           new ToolOptionCheckbox(rasterSelectionTool, modifySetSaveboxProp);
+
+    if (QWidget *preventJaggies =
+            dynamic_cast<QWidget *>(m_controls.value("Prevent Jaggies")))
+      preventJaggies->setToolTip(
+          tr("Redraw the edges of artwork without antialiasing when it is "
+             "transformed, instead of rotating their pixels"));
   }
 
   m_hFlipButton = new QPushButton(this);

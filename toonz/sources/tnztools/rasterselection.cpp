@@ -6,6 +6,7 @@
 #include "tools/toolhandle.h"
 #include "tpaletteutil.h"
 #include "trop.h"
+#include "taliasedoutlines.h"
 #include "drawutil.h"
 #include "tconvert.h"
 #include "timagecache.h"
@@ -1057,6 +1058,7 @@ RasterSelection::RasterSelection()
     , m_transformationCount(0)
     , m_isPastedSelection(false)
     , m_noAntialiasing(false)
+    , m_preventJaggies(false)
     , m_createdFrame(false)
     , m_createdLevel(false)
     , m_renumberedLevel(false) {
@@ -1079,6 +1081,7 @@ RasterSelection::RasterSelection(const RasterSelection &src)
     , m_transformationCount(src.m_transformationCount)
     , m_isPastedSelection(src.m_isPastedSelection)
     , m_noAntialiasing(src.m_noAntialiasing)
+    , m_preventJaggies(src.m_preventJaggies)
     , m_createdFrame(src.m_createdFrame)
     , m_createdLevel(src.m_createdLevel)
     , m_renumberedLevel(src.m_renumberedLevel)
@@ -1134,6 +1137,7 @@ void RasterSelection::selectNone() {
   m_createdFrame              = false;
   m_createdLevel              = false;
   m_renumberedLevel           = false;
+  m_outlines.reset();
   notify();
 }
 
@@ -1220,6 +1224,39 @@ void RasterSelection::makeFloating() {
 
 //-----------------------------------------------------------------------------
 
+TRasterP RasterSelection::getFloatingWithoutJaggies(TPoint &pos) {
+  if (!m_preventJaggies || !isFloating() || !isTransformed() || !m_currentImage)
+    return TRasterP();
+
+  if (!m_outlines || m_outlines->getRaster() != m_floatingSelection)
+    m_outlines = std::make_shared<TAliasedOutlines>(m_floatingSelection);
+  if (!m_outlines->isValid()) return TRasterP();
+
+  // The floating image starts from a whole pixel of the current image. Ignore
+  // the rounding errors left in the bbox by previous transformations.
+  const TPointD center = getRaster(m_currentImage)->getCenterD();
+  const TPointD corner = m_selectionBbox.getP00() + center;
+  const TPointD origin(tfloor(corner.x + 1e-4), tfloor(corner.y + 1e-4));
+  const TAffine aff =
+      TTranslation(center) * m_affine * TTranslation(origin - center);
+
+  const TPointD size(m_floatingSelection->getLx(),
+                     m_floatingSelection->getLy());
+  const TPointD p00 = aff * TPointD(), p10 = aff * TPointD(size.x, 0);
+  const TPointD p01 = aff * TPointD(0, size.y), p11 = aff * size;
+  const TRectD bounds(std::min({p00.x, p10.x, p01.x, p11.x}),
+                      std::min({p00.y, p10.y, p01.y, p11.y}),
+                      std::max({p00.x, p10.x, p01.x, p11.x}),
+                      std::max({p00.y, p10.y, p01.y, p11.y}));
+  // Thin lines may be widened beyond the bounds
+  const TRect rect(tfloor(bounds.x0) - 1, tfloor(bounds.y0) - 1,
+                   tceil(bounds.x1), tceil(bounds.y1));
+  pos = rect.getP00();
+  return m_outlines->fill(p00, p10, p01, p11, rect);
+}
+
+//-----------------------------------------------------------------------------
+
 void RasterSelection::pasteFloatingSelection() {
   if (!isFloating()) return;
 
@@ -1230,16 +1267,27 @@ void RasterSelection::pasteFloatingSelection() {
   else
     TUndoManager::manager()->popUndo(m_transformationCount);
 
+  // Paste the already transformed image
+  TPoint pos;
+  if (TRasterP transformed = getFloatingWithoutJaggies(pos)) {
+    TPointD corner = convert(pos) - getRaster(m_currentImage)->getCenterD();
+    m_selectionBbox =
+        TRectD(corner, TDimensionD(transformed->getLx(), transformed->getLy()));
+    m_floatingSelection = transformed;
+    m_affine            = TAffine();
+  }
+  const bool noAntialiasing = m_noAntialiasing || m_preventJaggies;
+
   if (m_transformationCount > 0 || m_isPastedSelection)
     TUndoManager::manager()->add(new UndoPasteFloatingSelection(
         this, m_currentImageCell.getSimpleLevel(), m_oldPalette.getPointer(),
-        m_noAntialiasing));
+        noAntialiasing));
   else if (m_transformationCount == 0)
     TUndoManager::manager()->popUndo(-1, true);
 
   TRectD wRect = getSelectionBbox();
   pasteFloatingSelectionWithoutUndo(m_currentImage, m_floatingSelection,
-                                    m_affine, wRect, m_noAntialiasing);
+                                    m_affine, wRect, noAntialiasing);
 
   ToolUtils::updateSaveBox(m_currentImageCell.getSimpleLevel(),
                            m_currentImageCell.getFrameId());
