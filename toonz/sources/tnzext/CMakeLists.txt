@@ -95,9 +95,7 @@ if(BUILD_ENV_APPLE)
     find_library(ACCE_LIB Accelerate)
 endif()
 
-if(BUILD_ENV_MSVC OR BUILD_ENV_APPLE)
-    # Warning, this looks wrong,
-    # should _only_ use SUPERLU_INCLUDE_DIR, for now do this with Linux.
+if(BUILD_ENV_MSVC OR (BUILD_ENV_APPLE AND NOT WITH_SYSTEM_SUPERLU))
     include_directories(
         SYSTEM
         ${SDKROOT}/superlu/SuperLU_4.1/SRC

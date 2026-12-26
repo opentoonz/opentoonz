@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QPoint>
 #include <QColor>
+#include <QCache>
 
 // forward declaration
 class XsheetViewer;
@@ -318,6 +319,9 @@ class ColumnArea final : public QWidget {
   DragTool *getDragTool() const;
   void setDragTool(DragTool *dragTool);
   void startTransparencyPopupTimer(QMouseEvent *e);
+
+  QCache<QString, QPixmap> m_buttonIcons{64};
+  QPixmap buttonIcon(const QString &path, const QSize &size, const QColor &bg);
 
   // extracted all variables of drawSomething methods
   class DrawHeader {

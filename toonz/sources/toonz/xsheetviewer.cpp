@@ -304,8 +304,6 @@ XsheetViewer::XsheetViewer(QWidget *parent, Qt::WindowFlags flags)
   connect(&m_frameScroller, &Spreadsheet::FrameScroller::zoomScrollAdjust, this,
           &XsheetViewer::onZoomScrollAdjust);
 
-  connectScrollBars();
-
   connect(this, &XsheetViewer::orientationChanged, this,
           &XsheetViewer::onOrientationChanged);
   connect(m_toolbar, SIGNAL(updateVisibility()), this,
@@ -381,6 +379,7 @@ const Orientation *XsheetViewer::orientation() const {
 }
 
 void XsheetViewer::flipOrientation() {
+  disconnectScrollBars();
   m_orientation = orientation()->next();
 
   int factor = (m_orientation->isVerticalTimeline()) ? m_frameZoomFactor : 100;
@@ -390,8 +389,6 @@ void XsheetViewer::flipOrientation() {
 }
 
 void XsheetViewer::onOrientationChanged(const Orientation *newOrientation) {
-  disconnectScrollBars();
-
   positionSections();
   m_frameScroller.setOrientation(newOrientation);
   refreshContentSize(0, 0);
@@ -1895,6 +1892,7 @@ void XsheetViewer::load(QSettings &settings) {
   }
 
   if (name.canConvert(QVariant::String)) {
+    disconnectScrollBars();
     m_orientation = Orientations::byName(name.toString());
     emit orientationChanged(orientation());
   }

@@ -1594,6 +1594,13 @@ void TXshSimpleLevel::saveSimpleLevel(const TFilePath& decodedFp,
     TDimension oldRes(0, 0);
     bool fileOrLevelRemoved = false;
     if (TSystem::doesExistFileOrLevel(decodedFp)) {
+      if (isPaletteModified && overwritePalette &&
+          decodedFp.getType() == "tlv" &&
+          Preferences::instance()->isBackupEnabled()) {
+        TFilePath palettePath = decodedFp.withNoFrame().withType("tpl");
+        if (TSystem::doesExistFileOrLevel(palettePath)) saveBackup(palettePath);
+      }
+
       TLevelReaderP lr(decodedFp);
       lr->doReadPalette(false);
       try {
@@ -1688,9 +1695,6 @@ void TXshSimpleLevel::saveSimpleLevel(const TFilePath& decodedFp,
         lw = TLevelWriterP();
       } else if (isPaletteModified && overwritePalette) {
         TFilePath palettePath = decodedFp.withNoFrame().withType("tpl");
-        if (Preferences::instance()->isBackupEnabled() &&
-            TSystem::doesExistFileOrLevel(palettePath))
-          saveBackup(palettePath);
         TOStream os(palettePath);
         if (os.checkStatus())
           os << getPalette();

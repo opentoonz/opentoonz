@@ -5,7 +5,7 @@
 
 #include <memory>
 
-//#include "tcommon.h"   contenuto in tconvert.h
+// #include "tcommon.h"   contenuto in tconvert.h
 #include "tconvert.h"
 
 #include "tfilepath.h"
@@ -143,9 +143,9 @@ class QualifierT final : public Qualifier {
   T m_value;
 
 public:
-  QualifierT<T>(std::string name, std::string help)
+  QualifierT(std::string name, std::string help)
       : Qualifier(name, help), m_value(){};
-  ~QualifierT<T>(){};
+  ~QualifierT(){};
 
   T getValue() const { return m_value; };
 
@@ -187,8 +187,8 @@ class ArgumentT final : public Argument {
   T m_value;
 
 public:
-  ArgumentT<T>(std::string name, std::string help) : Argument(name, help){};
-  ~ArgumentT<T>(){};
+  ArgumentT(std::string name, std::string help) : Argument(name, help){};
+  ~ArgumentT(){};
   operator T() const { return m_value; };
   T getValue() const { return m_value; };
 
