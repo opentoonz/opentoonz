@@ -64,6 +64,7 @@
 #include "toonz/cleanupparameters.h"
 #include "toonz/toonzimageutils.h"
 #include "toonz/txshleveltypes.h"
+#include "toonz/tshapetween.h"
 #include "subcameramanager.h"
 #include "toutputproperties.h"
 
@@ -79,6 +80,9 @@
 #include "trasterimage.h"
 #include "tstroke.h"
 #include "ttoonzimage.h"
+#include "tcolorfunctions.h"
+#include "tvectorgl.h"
+#include "tvectorrenderdata.h"
 #include "tenv.h"
 
 // Qt includes
@@ -785,6 +789,58 @@ public:
     tool->flipGuideStrokeDirection(-1);
   }
 } flipPrevStrokeDirectionCommand;
+
+//-----------------------------------------------------------------------------
+
+namespace {
+
+//! Whether an onion skin shows the drawing at \b keyRow.
+bool isOnionSkinned(const TXsheet *xsh, const OnionSkinMask &osm, int row,
+                    int col, int keyRow) {
+  if (!Preferences::instance()->isOnionSkinEnabled() || !osm.isEnabled())
+    return false;
+  std::vector<int> rows;
+  osm.getAll(row, rows);
+  for (int r : rows)
+    if (r != row && ShapeTweens::showSameImage(xsh, r, keyRow, col))
+      return true;
+  return false;
+}
+
+//! Draws, on a shape tween key, the other key's stroke the next stroke drawn
+//! here pairs with, marked like a guided drawing stroke, when an onion skin
+//! shows that key. Returns its box.
+TRectD drawPairStrokes(const TXsheet *xsh, const OnionSkinMask &osm, int row,
+                       int col) {
+  TRectD bbox;
+  double m[4] = {0.3, 0.3, 0.3, 0.85}, c[4] = {0.0, 90.0, 230.0, 0.0};
+  TGenericColorFunction pairCf(m, c);
+
+  for (const ShapeTweens::PairStroke &pair :
+       ShapeTweens::getPairStrokes(xsh, row, col)) {
+    if (!isOnionSkinned(xsh, osm, row, col, pair.m_row)) continue;
+    TVectorImage single;
+    single.setPalette(pair.m_image->getPalette());
+    {
+      QMutexLocker lock(pair.m_image->getMutex());
+      single.addStroke(new TStroke(*pair.m_image->getStroke(pair.m_index)),
+                       false);
+    }
+    TVectorRenderData rd(TVectorRenderData::ViewerSettings(), TAffine(),
+                         TRect(), single.getPalette());
+    rd.m_drawRegions       = false;
+    rd.m_showGuidedDrawing = true;
+    rd.m_indexToHighlight  = 0;
+    rd.m_guidedCf          = &pairCf;
+    rd.m_animatedGuidedDrawing =
+        Preferences::instance()->getAnimatedGuidedDrawing();
+    tglDraw(rd, &single);
+    bbox += single.getBBox();
+  }
+  return bbox;
+}
+
+}  // namespace
 
 //=============================================================================
 // SceneViewer
@@ -1957,6 +2013,16 @@ void SceneViewer::drawOverlay() {
                                    nullptr);     // skip image
     }
 
+    // draw the shape tween stroke the next stroke drawn pairs with
+    if (!m_draw3DMode && (tool->getToolType() & TTool::LevelTool) &&
+        app->getCurrentFrame()->isEditingScene() &&
+        Preferences::instance()->isPairStrokeMarkerEnabled())
+      m_guidedDrawingBBox +=
+          drawPairStrokes(app->getCurrentXsheet()->getXsheet(),
+                          app->getCurrentOnionSkin()->getOnionSkinMask(),
+                          app->getCurrentFrame()->getFrame(),
+                          app->getCurrentColumn()->getColumnIndex());
+
     // draw tool
     tool->draw();
 
@@ -2144,6 +2210,9 @@ void SceneViewer::paintGL() {
     return;
   }
 
+  // Onion skins show many frames of the same shape tween keys
+  ShapeTweens::KeyScope shapeTweenKeys;
+
   drawBuildVars();
 
   // This seems not to be necessary for now.
@@ -2202,6 +2271,10 @@ void SceneViewer::drawScene() {
 
   // Guided Drawing Check
   int useGuidedDrawing  = Preferences::instance()->getGuidedDrawingType();
+  // Show Matching Strokes marks the closest onion skins' next stroke on its
+  // own.
+  if (!useGuidedDrawing && Preferences::instance()->isPairStrokeMarkerEnabled())
+    useGuidedDrawing = 1;
   TTool *tool           = app->getCurrentTool()->getTool();
   int guidedFrontStroke = tool && tool->getViewer()
                               ? tool->getViewer()->getGuidedFrontStroke()

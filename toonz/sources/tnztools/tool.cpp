@@ -35,6 +35,7 @@
 #include "toonz/palettecontroller.h"
 #include "toonz/tonionskinmaskhandle.h"
 #include "toonz/autoclose.h"
+#include "toonz/tshapetween.h"
 #include "toutputproperties.h"
 
 // TnzCore includes
@@ -93,47 +94,6 @@ public:
     if (app) app->getCurrentTool()->setTool(QString::fromStdString(m_toolName));
   }
 };
-
-//===================================================================
-
-// Local functions
-
-TFrameId getNewFrameId(TXshSimpleLevel *sl, int row) {
-  TFrameId fid(row + 1);
-  if (sl->isFid(fid)) {
-    fid = TFrameId(fid.getNumber(), 'a');
-    while (fid.getLetter().toUtf8().at(0) < 'z' && sl->isFid(fid))
-      fid = TFrameId(fid.getNumber(), fid.getLetter().toUtf8().at(0) + 1);
-  }
-  return fid;
-}
-
-TFrameId getDesiredFId(TXshCellColumn *column, int r0, TXshSimpleLevel *sl,
-                       int row, TFrameId &maxFId) {
-  // search upper cells in the current column and return the next fids to be
-  // inserted if the maximum fid has no suffix it returns next number, otherwise
-  // returns next suffix.
-  maxFId = TFrameId(0);
-  // in case inserting a new frame on the top
-  if (row <= r0) return TFrameId(1);
-  TFrameId neighborFId;
-  for (int r = row - 1; r >= r0; r--) {
-    if (sl != column->getCell(r).getSimpleLevel()) continue;
-    TFrameId tmpFId = column->getCell(r).getFrameId();
-    if (neighborFId.isEmptyFrame()) neighborFId = tmpFId;
-    if (maxFId < tmpFId) maxFId = tmpFId;
-  }
-
-  QByteArray suffix = maxFId.getLetter().toUtf8();
-  // increment letter
-  if (suffix.size() == 1 &&
-      ((suffix.at(0) >= 'A' && suffix.at(0) < 'Z') ||
-       (suffix.at(0) >= 'a' && suffix.at(0) < 'z')) &&
-      maxFId == neighborFId) {
-    return TFrameId(maxFId.getNumber(), suffix.at(0) + 1);
-  } else
-    return TFrameId(maxFId.getNumber() + 1);
-}
 
 }  // namespace
 
@@ -322,8 +282,33 @@ TXshCell TTool::getImageCell() {
 
 //-----------------------------------------------------------------------------
 
+bool TTool::isShapeTweenCell() {
+  if (!m_application || m_application->getCurrentFrame()->isEditingLevel() ||
+      m_application->getCurrentObject()->isSpline())
+    return false;
+  return ShapeTweens::isTweenCell(
+      m_application->getCurrentXsheet()->getXsheet(),
+      m_application->getCurrentFrame()->getFrame(),
+      m_application->getCurrentColumn()->getColumnIndex());
+}
+
+//-----------------------------------------------------------------------------
+
 TImage *TTool::getImage(bool toBeModified, int subsampling) {
   assert(m_application);
+
+  // Guard the key drawing of shape tweens, here where all tools fetch images
+  if (isShapeTweenCell()) {
+    TTool *tool = m_application->getCurrentTool()->getTool();
+    if (toBeModified || (tool && (tool->getToolType() & TTool::LevelWriteTool)))
+      return 0;
+    static TImageP shown;  // keeps the generated frame while it is in use
+    shown = ShapeTweens::getTweenedImage(
+        m_application->getCurrentXsheet()->getXsheet(),
+        m_application->getCurrentFrame()->getFrame(),
+        m_application->getCurrentColumn()->getColumnIndex());
+    if (shown) return shown.getPointer();
+  }
 
   if (m_application->getCurrentFrame()->isPlaying())
     toBeModified =
@@ -396,6 +381,8 @@ TImage *TTool::touchImage() {
   //- - - - editing xsheet case starts here - - - -
 
   if (m_application->getCurrentObject()->isSpline()) return 0;
+  // A shape tween cell must be converted to a drawing before it is edited
+  if (isShapeTweenCell()) return 0;
 
   TSceneHandle *currentScene = m_application->getCurrentScene();
   ToonzScene *scene          = currentScene->getScene();
@@ -433,7 +420,7 @@ TImage *TTool::touchImage() {
         } else {
           int r_begin, r_end;
           column->getRange(r_begin, r_end);
-          fid = getDesiredFId(column, r_begin, sl, row, maxFid);
+          fid = ToolUtils::getDesiredFId(column, r_begin, sl, row, maxFid);
         }
         // renumber fids
         sl->getFids(m_oldFids);
@@ -441,7 +428,7 @@ TImage *TTool::touchImage() {
             sl, fid, maxFid, scene->getTopXsheet());
         if (m_isLevelRenumbererd) sl->getFids(m_newFids);
       } else
-        fid = (animationSheetEnabled) ? getNewFrameId(sl, row)
+        fid = (animationSheetEnabled) ? ToolUtils::getNewFrameId(sl, row)
                                       : sl->index2fid(sl->getFrameCount());
       // create the new drawing
       TImageP img      = sl->createEmptyFrame();
@@ -516,13 +503,13 @@ TImage *TTool::touchImage() {
         TFrameId maxFid(row);
         fid = (animationSheetEnabled)
                   ? TFrameId(row + 1)
-                  : getDesiredFId(column, r0, sl, row, maxFid);
+                  : ToolUtils::getDesiredFId(column, r0, sl, row, maxFid);
         sl->getFids(m_oldFids);
         m_isLevelRenumbererd = ToolUtils::renumberForInsertFId(
             sl, fid, maxFid, scene->getTopXsheet());
         if (m_isLevelRenumbererd) sl->getFids(m_newFids);
       } else
-        fid = (animationSheetEnabled) ? getNewFrameId(sl, row)
+        fid = (animationSheetEnabled) ? ToolUtils::getNewFrameId(sl, row)
                                       : sl->index2fid(sl->getFrameCount());
       // create the new drawing
       TImageP img      = sl->createEmptyFrame();
@@ -593,7 +580,8 @@ TImage *TTool::touchImage() {
   m_isLevelCreated = true;
 
   // create the drawing
-  TFrameId fid = animationSheetEnabled ? getNewFrameId(sl, row) : TFrameId(1);
+  TFrameId fid =
+      animationSheetEnabled ? ToolUtils::getNewFrameId(sl, row) : TFrameId(1);
   TImageP img  = sl->createEmptyFrame();
   m_isFrameCreated = true;
   // modify frameId to be with the same frame format as existing frames

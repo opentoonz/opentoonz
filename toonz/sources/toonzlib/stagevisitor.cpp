@@ -1415,7 +1415,10 @@ TStageObject *plasticDeformedObj(const Stage::Player &player,
     }
   };  // locals
 
-  if (pvs.m_applyPlasticDeformation && player.m_column >= 0) {
+  // Deformed drawing uses the level's textures, which generated shape tween
+  // frames don't have: those are shown undeformed (renders deform them).
+  if (pvs.m_applyPlasticDeformation && player.m_column >= 0 &&
+      !player.m_tweenImage) {
     // Check whether the player's column is a direct stage-schematic child of
     // a mesh object
     TStageObject *playerObj =

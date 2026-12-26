@@ -276,17 +276,114 @@ void ImageLoader::setFid(const TFrameId &fid) { m_fid = fid; }
 //    ImageRasterizer  implementation
 //***************************************************************************************
 
+TRasterImageP rasterizeVectorImage(const TVectorImageP &vi,
+                                   const TPointD &cameraDPI) {
+  TRectD bbox = vi->getBBox();
+
+  double sx, sy;
+  sx      = cameraDPI.x / Stage::inch;
+  sy      = cameraDPI.y / Stage::inch;
+  bbox.x0 = std::floor(bbox.x0 * sx);
+  bbox.y0 = std::floor(bbox.y0 * sy);
+  bbox.x1 = std::ceil(bbox.x1 * sx);
+  bbox.y1 = std::ceil(bbox.y1 * sy);
+
+  bbox.x1 += static_cast<int>(std::ceil(bbox.x1 - bbox.x0)) % 2;
+  bbox.y1 += static_cast<int>(std::ceil(bbox.y1 - bbox.y0)) % 2;
+
+  if (!bbox.isEmpty()) {
+    TDimension d(bbox.getLx(), bbox.getLy());
+    TVectorRenderData rd(TVectorRenderData::ProductionSettings(),
+                         TScale(sx, sy), TRect(), vi->getPalette());
+    rd.m_antiAliasing      = Preferences::instance()->getRasterizeAntialias();
+    rd.m_show0ThickStrokes = Preferences::instance()->getShow0ThickLines();
+
+    // Is this too slow?
+    {
+      QSurfaceFormat format;
+      format.setProfile(QSurfaceFormat::CompatibilityProfile);
+
+      static QOffscreenSurface *surface = nullptr;
+      if (!surface) {
+        surface = new QOffscreenSurface();
+        surface->setFormat(format);
+        surface->create();
+      }
+
+      TRaster32P ras(d);
+
+      glPushAttrib(GL_ALL_ATTRIB_BITS);
+      glMatrixMode(GL_MODELVIEW), glPushMatrix();
+      glMatrixMode(GL_PROJECTION), glPushMatrix();
+      {
+        static std::unique_ptr<QOpenGLFramebufferObject> fb;
+        static int lastLx = 0, lastLy = 0;
+        static bool bboxChanged;
+
+        if (!fb || d.lx != lastLx || d.ly != lastLy) {
+          bboxChanged = true;
+        }
+        if (bboxChanged) {
+          fb.reset(new QOpenGLFramebufferObject(d.lx, d.ly));
+          lastLx = d.lx;
+          lastLy = d.ly;
+        }
+        fb->bind();
+
+        if (bboxChanged) {
+          glViewport(0, 0, d.lx, d.ly);
+          glClearColor(0, 0, 0, 0);
+          glClear(GL_COLOR_BUFFER_BIT);
+
+          glMatrixMode(GL_PROJECTION);
+          glLoadIdentity();
+          gluOrtho2D(bbox.x0, bbox.x1, bbox.y0, bbox.y1);
+
+          glMatrixMode(GL_MODELVIEW);
+          glLoadIdentity();
+        }
+
+        tglDraw(rd, vi.getPointer());
+
+        glFlush();
+
+        glReadPixels(0, 0, d.lx, d.ly, GL_BGRA, GL_UNSIGNED_BYTE,
+                     ras->getRawData());
+
+        fb->release();
+      }
+      glMatrixMode(GL_MODELVIEW), glPopMatrix();
+      glMatrixMode(GL_PROJECTION), glPopMatrix();
+
+      glPopAttrib();
+
+      TRasterImageP ri = TRasterImageP(ras);
+
+      int offsetX = bbox.x1 - (d.lx / 2);
+      int offsetY = bbox.y1 - (d.ly / 2);
+      ri->setOffset(TPoint(offsetX, offsetY));
+
+      assert(glGetError() == 0);
+
+      return ri;
+    }
+  }
+  return TRasterImageP();
+}
+
+//-------------------------------------------------------------------------
+
 bool ImageRasterizer::getInfo(TImageInfo &info, int imFlags, void *extData) {
   assert(false);  // None should get these... in case, TODO
   return false;
 }
 
-bool ImageRasterizer::isImageCompatible(int imFlags, void* extData) { 
+bool ImageRasterizer::isImageCompatible(int imFlags, void *extData) {
   ImageLoader::BuildExtData *data = (ImageLoader::BuildExtData *)extData;
-  
+
   if (m_cameraDPI == data->m_cameraDPI)
     if (m_antiAliasing == Preferences::instance()->getRasterizeAntialias())
-        return true;
+      return true;
   return false;
 }
 
@@ -303,103 +400,10 @@ TImageP ImageRasterizer::build(int imFlags, void *extData) {
   const std::string &srcImgId = data->m_sl->getImageId(data->m_fid);
 
   TImageP img = ImageManager::instance()->getImage(srcImgId, imFlags, extData);
-  if (img) {
-    TVectorImageP vi = img;
-    if (vi) {
-      TRectD bbox = vi->getBBox();
-      m_cameraDPI       = data->m_cameraDPI;
-
-      double sx, sy;
-      sx           = m_cameraDPI.x / Stage::inch;
-      sy           = m_cameraDPI.y / Stage::inch;
-      bbox.x0     = std::floor(bbox.x0 * sx);
-      bbox.y0     = std::floor(bbox.y0 * sy);
-      bbox.x1     = std::ceil(bbox.x1 * sx);
-      bbox.y1     = std::ceil(bbox.y1 * sy);
-
-      bbox.x1 += static_cast<int>(std::ceil(bbox.x1 - bbox.x0)) % 2;
-      bbox.y1 += static_cast<int>(std::ceil(bbox.y1 - bbox.y0)) % 2;
-
-      if (!bbox.isEmpty()) {
-          m_antiAliasing = Preferences::instance()->getRasterizeAntialias();
-          TDimension d(bbox.getLx(),bbox.getLy());
-          TVectorRenderData rd(TVectorRenderData::ProductionSettings(),
-                               TScale(sx,sy),
-              TRect(), vi->getPalette());
-          rd.m_antiAliasing = m_antiAliasing;
-          rd.m_show0ThickStrokes = Preferences::instance()->getShow0ThickLines();
-
-          //Is this too slow?
-          {
-            QSurfaceFormat format;
-            format.setProfile(QSurfaceFormat::CompatibilityProfile);
-
-            static QOffscreenSurface *surface = nullptr;
-            if (!surface) {
-              surface = new QOffscreenSurface();
-              surface->setFormat(format);
-              surface->create();
-            }
-
-            TRaster32P ras(d);
-
-            glPushAttrib(GL_ALL_ATTRIB_BITS);
-            glMatrixMode(GL_MODELVIEW), glPushMatrix();
-            glMatrixMode(GL_PROJECTION), glPushMatrix();
-            {
-              static std::unique_ptr<QOpenGLFramebufferObject> fb;
-              static int lastLx = 0, lastLy = 0;
-              static bool bboxChanged;
-
-              if (!fb || d.lx != lastLx || d.ly != lastLy) {
-                bboxChanged = true;
-              }
-              if (bboxChanged){
-                fb.reset(new QOpenGLFramebufferObject(d.lx, d.ly));
-                lastLx = d.lx;
-                lastLy = d.ly;
-              }
-              fb->bind();
-
-              if (bboxChanged) {
-                glViewport(0, 0, d.lx, d.ly);
-                glClearColor(0, 0, 0, 0);
-                glClear(GL_COLOR_BUFFER_BIT);
-
-                glMatrixMode(GL_PROJECTION);
-                glLoadIdentity();
-                gluOrtho2D(bbox.x0, bbox.x1, bbox.y0, bbox.y1);
-
-                glMatrixMode(GL_MODELVIEW);
-                glLoadIdentity();
-              }
-              
-              tglDraw(rd, vi.getPointer());
-
-              glFlush();
-
-              glReadPixels(0, 0, d.lx, d.ly, GL_BGRA, GL_UNSIGNED_BYTE,
-                           ras->getRawData());
-
-              fb->release();
-            }
-            glMatrixMode(GL_MODELVIEW), glPopMatrix();
-            glMatrixMode(GL_PROJECTION), glPopMatrix();
-
-            glPopAttrib();
-
-            TRasterImageP ri = TRasterImageP(ras);
-
-            int offsetX      = bbox.x1 - (d.lx / 2);
-            int offsetY      = bbox.y1 - (d.ly / 2);
-            ri->setOffset(TPoint(offsetX, offsetY));
-
-            assert(glGetError() == 0);
-
-            return ri;
-          }
-      }
-    }
+  if (TVectorImageP vi = img) {
+    m_cameraDPI    = data->m_cameraDPI;
+    m_antiAliasing = Preferences::instance()->getRasterizeAntialias();
+    return rasterizeVectorImage(vi, m_cameraDPI);
   }
   return TRasterImageP();
   // Error case: return a dummy image (is it really required?)

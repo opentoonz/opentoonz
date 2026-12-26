@@ -18,6 +18,8 @@
 #include "toonz/txsheethandle.h"
 #include "toonz/txshcell.h"
 #include "toonz/txshcolumn.h"
+#include "toonz/txshlevelcolumn.h"
+#include "toonz/tshapetween.h"
 
 // TnzCore includes
 #include "tundo.h"
@@ -42,6 +44,7 @@ class TimeStretchUndo final : public TUndo {
   int m_c0, m_c1;
   int m_newRange;
   std::unique_ptr<TXshCell[]> m_cells;
+  ShapeTweens::ColumnSnapshot m_shapeTweens;
 
   // servono per modificare la selezione
   TimeStretchPopup::STRETCH_TYPE m_type;
@@ -64,11 +67,11 @@ public:
     assert(nr > 0 && nc > 0);
     m_cells.reset(new TXshCell[nr * nc]);
     assert(m_cells);
+    TXsheet *xsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+    m_shapeTweens.capture(xsh, c0, c1);
     int k = 0;
     for (int c = c0; c <= c1; c++)
-      for (int r = r0; r <= r1; r++)
-        m_cells[k++] =
-            TApp::instance()->getCurrentXsheet()->getXsheet()->getCell(r, c);
+      for (int r = r0; r <= r1; r++) m_cells[k++] = xsh->getCell(r, c);
   }
 
   ~TimeStretchUndo() {}
@@ -106,6 +109,8 @@ public:
       }
     }
 
+    m_shapeTweens.restore(xsh);
+
     TCellSelection *selection = dynamic_cast<TCellSelection *>(
         app->getCurrentSelection()->getSelection());
     if (selection) {
@@ -137,7 +142,9 @@ public:
     app->getCurrentXsheet()->notifyXsheetSoundChanged();
   }
 
-  int getSize() const override { return sizeof(*this); }
+  int getSize() const override {
+    return sizeof(*this) + m_shapeTweens.memorySize();
+  }
 
   QString getHistoryString() override { return QObject::tr("Time Stretch"); }
   int getHistoryType() override { return HistoryType::Xsheet; }
@@ -169,12 +176,24 @@ void timeStretch(int newRange, TimeStretchPopup::STRETCH_TYPE type) {
       r1 = xsheet->getFrameCount() - 1;
     }
     c1 = xsheet->getColumnCount() - 1;
-    int c;
-    for (c = c1; c >= c0; c--)
-      if (!xsheet->getColumn(c) && !xsheet->getColumn(c)->isEmpty()) break;
   }
-  assert(r1 >= r0 && c1 >= c0);
+  if (r1 < r0 || c1 < c0) return;
   if (r1 - r0 + 1 == newRange) return;
+
+  // Stretching resamples the cells of a shape tween, but not its rows
+  for (int c = c0; c <= c1; c++) {
+    TXshColumn *column           = xsheet->getColumn(c);
+    TXshLevelColumn *levelColumn = column ? column->getLevelColumn() : 0;
+    if (!levelColumn) continue;
+    for (const TShapeTween &tween : levelColumn->getShapeTweens())
+      if (tween.m_startRow <= r1 && tween.m_endRow > r0) {
+        DVGui::warning(QObject::tr(
+            "Time Stretch would break the shape tween in the selection. To "
+            "change a tween's timing, select only its cells and use Reframe "
+            "on 1's to 4's."));
+        return;
+      }
+  }
 
   TimeStretchUndo *undo = new TimeStretchUndo(r0, c0, r1, c1, newRange, type);
 

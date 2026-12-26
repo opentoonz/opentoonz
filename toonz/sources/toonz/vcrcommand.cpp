@@ -18,6 +18,8 @@
 #include "toonz/preferences.h"
 #include "toonz/txshsimplelevel.h"
 #include "toonz/txshlevelhandle.h"
+#include "toonz/txshlevelcolumn.h"
+#include "toonz/tshapetween.h"
 
 #include <QApplication>
 
@@ -102,6 +104,17 @@ public:
       int col = TApp::instance()->getCurrentColumn()->getColumnIndex();
 
       TXshCell cell = xsh->getCell(row, col);
+
+      // A shape tween cell showing an inbetween isn't showing its drawing:
+      // that drawing, the tween's key A, is the previous one.
+      if (ShapeTweens::isTweenCell(xsh, row, col)) {
+        const TShapeTween *tween =
+            xsh->getColumn(col)->getLevelColumn()->getShapeTween(row);
+        if (tween->getPoseRow(row) != tween->m_startRow) {
+          TApp::instance()->getCurrentFrame()->setFrame(tween->m_startRow);
+          return;
+        }
+      }
 
       // Get *last* cell in previous uniform cell block
       while (row >= 0) {
