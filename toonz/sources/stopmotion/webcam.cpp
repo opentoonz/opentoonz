@@ -479,7 +479,7 @@ bool Webcam::translateIndex(int index) {
     // Get the human-friendly name of the device
     UINT32 cchName;
 
-    for (int i = 0; i < count; i++) {
+    for (UINT32 i = 0; i < count; i++) {
       hr = devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME,
                                           &nameString, &cchName);
       std::string desc = m_webcamDescription.toStdString();

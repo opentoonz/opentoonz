@@ -428,8 +428,8 @@ public:
     int cb       = m_cellsMover.getPos().x;
     int colCount = m_cellsMover.getColumnCount();
     if (!m_cellsMover.getOrientation()->isVerticalTimeline()) {
-      int ca = m_cellsMover.getStartPos().y;
-      int cb = m_cellsMover.getPos().y;
+      ca = m_cellsMover.getStartPos().y;
+      cb = m_cellsMover.getPos().y;
     }
 
     if (ca != cb) {

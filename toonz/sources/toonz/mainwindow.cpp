@@ -358,7 +358,7 @@ void Room::load(const TFilePath &fp, RoomLoadParams &params) {
   }
 
   std::vector<QRect> geometries;
-  unsigned int i;
+  int i;
   for (i = 0; i < itemsList.size(); i++) {
     // Panel i
     // NOTE: Panels have to be retrieved in the precise order they were saved.
@@ -2266,6 +2266,8 @@ void MainWindow::defineActions() {
                        "new_project");
   createMenuFileAction(MI_ProjectSettings, QT_TR_NOOP("&Project Settings..."),
                        "", "project_settings");
+  createMenuFileAction(MI_OpenProjectFolder, QT_TR_NOOP("&Open Project Folder"),
+                       "");
   createMenuFileAction(MI_SaveDefaultSettings,
                        QT_TR_NOOP("&Set Scene Settings as Default"), "",
                        "save_default_settings");

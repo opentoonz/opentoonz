@@ -1413,7 +1413,6 @@ void FlipConsole::showCurrentFrame() {
 //-----------------------------------------------------------------------------
 
 void FlipConsole::setChecked(UINT button, bool state) {
-  int i;
   if (m_playToolBar) {
     QObjectList objectList = m_playToolBar->children();
     for (auto obj : objectList) {
@@ -1444,7 +1443,6 @@ void FlipConsole::setChecked(UINT button, bool state) {
 
 bool FlipConsole::isChecked(UINT button) const {
   QList<QAction *> list;
-  int i;
 
   if (m_playToolBar) {
     list = m_playToolBar->actions();
@@ -1464,7 +1462,6 @@ bool FlipConsole::isChecked(UINT button) const {
 //-----------------------------------------------------------------------------
 
 void FlipConsole::pressLinkedConsoleButton(UINT button, FlipConsole *parent) {
-  int i;
   if (!parent) return;  // guard against null parent
 
   for (auto console : m_visibleConsoles) {
@@ -1951,7 +1948,7 @@ void FlipConsole::OnSetCurrentFrame() {
     m_editCurrFrame->setText(QString::number(newFrame));
   }
 
-  int i, deltaFrame = newFrame - m_currentFrame;
+  int deltaFrame = newFrame - m_currentFrame;
 
   if (m_framesCount == 0) m_editCurrFrame->setText(QString::number(1));
 

@@ -385,8 +385,11 @@ TVariant::fromStream(std::istream &stream, int *currentRow, int *currentCol) {
       std::string str; str.reserve(20);
       while(isdouble(peek()) || isalpha(peek())) str.push_back((char)get());
       double d = 0.0;
-      try { d = std::stod(str); }
-      catch (const std::exception &e) { warning("wrong number: " + str); }
+      try {
+        d = std::stod(str);
+      } catch (const std::exception &) {
+        warning("wrong number: " + str);
+      }
       data.setDouble(d);
       return true;
     }

@@ -9,6 +9,7 @@
 #include "tcurveutil.h"
 #include "cornerdetector.h"
 
+#include <atomic>
 #include <limits>
 
 #include "tstroke.h"
@@ -726,7 +727,8 @@ private:
 //-----------------------------------------------------------------------------
 
 namespace {
-int maxStrokeId = 0;
+// Strokes can be created on several threads, e.g. while computing regions.
+std::atomic<int> maxStrokeId(0);
 }
 
 /*! init() is required to initialize all variable

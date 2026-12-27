@@ -642,6 +642,16 @@ DvDirModelNode *DvDirTreeView::getCurrentNode() const {
 
 //-----------------------------------------------------------------------------
 
+void DvDirTreeView::commitCurrentEdit() {
+  if (state() != QAbstractItemView::EditingState) return;
+  QWidget *editor = indexWidget(currentIndex());
+  if (!editor) return;
+  commitData(editor);
+  closeEditor(editor, QAbstractItemDelegate::NoHint);
+}
+
+//-----------------------------------------------------------------------------
+
 void DvDirTreeView::mousePressEvent(QMouseEvent *event) {
   QModelIndex index = indexAt(event->pos());
   StyledTreeView::mousePressEvent(event);
@@ -1455,10 +1465,10 @@ void DvDirTreeView::onRefreshStatusDone(const QString &text) {
 
   bool nodeChanged = false;
 
-  // If needed, transform the DvDirVersionControlNode "vcNode" to a
-  // DvDirVersionControlProjectNode
-  // And put it on the tree (removing the previous entry)
-  if (m_currentRefreshedNode->getNodeType() != "Project" &&
+  // Only promote folders inside a repository. The root carries the SVN
+  // configuration even when its working copy is also an OpenToonz project.
+  if (!dynamic_cast<DvDirVersionControlRootNode *>(m_currentRefreshedNode) &&
+      m_currentRefreshedNode->getNodeType() != "Project" &&
       TProjectManager::instance()->isProject(nodePath)) {
     DvDirModelNode *parentNode = m_currentRefreshedNode->getParent();
     if (parentNode) {

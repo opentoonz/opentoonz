@@ -22,7 +22,6 @@
 #ifndef TNZCORE_LIGHT
 #include "tvectorimage.h"
 #include "trastercm.h"
-#include "tmeshimage.h"
 #include "tropcm.h"
 #endif
 

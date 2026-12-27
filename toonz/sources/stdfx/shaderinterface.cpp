@@ -330,10 +330,10 @@ void ShaderInterface::loadData(TIStream &is) {
 
         is.closeChild();
       } else if (tagName == l_names[CONCEPT]) {
-        ParameterConcept concept;
-        is >> concept;
+        ParameterConcept paramConcept;
+        is >> paramConcept;
 
-        m_parConcepts.push_back(concept);
+        m_parConcepts.push_back(paramConcept);
 
         is.closeChild();
       } else
@@ -609,7 +609,8 @@ void ShaderInterface::Parameter::loadData(TIStream &is) {
         (std::numeric_limits<GLfloat>::max)();
     break;
   case VEC4:
-    m_default.m_vec4[0] = m_default.m_vec4[1] = m_default.m_vec4[2] = m_default.m_vec4[3] = 0.0;
+    m_default.m_vec4[0] = m_default.m_vec4[1] = m_default.m_vec4[2] =
+        m_default.m_vec4[3]                   = 0.0;
     m_range[0].m_vec4[0] = m_range[0].m_vec4[1] = m_range[0].m_vec4[2] =
         m_range[0].m_vec4[3] = -(std::numeric_limits<GLfloat>::max)();
     m_range[1].m_vec4[0] = m_range[1].m_vec4[1] = m_range[1].m_vec4[2] =
@@ -635,7 +636,8 @@ void ShaderInterface::Parameter::loadData(TIStream &is) {
         (std::numeric_limits<GLint>::max)();
     break;
   case IVEC4:
-    m_default.m_ivec4[0] = m_default.m_ivec4[1] = m_default.m_ivec4[2] = m_default.m_ivec4[3] = 0;
+    m_default.m_ivec4[0] = m_default.m_ivec4[1] = m_default.m_ivec4[2] =
+        m_default.m_ivec4[3]                    = 0;
     m_range[0].m_ivec4[0] = m_range[0].m_ivec4[1] = m_range[0].m_ivec4[2] =
         m_range[0].m_ivec4[3] = -(std::numeric_limits<GLint>::max)();
     m_range[1].m_ivec4[0] = m_range[1].m_ivec4[1] = m_range[1].m_ivec4[2] =

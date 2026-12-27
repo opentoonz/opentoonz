@@ -1551,7 +1551,7 @@ void TXsheet::play(const TSoundTrackP &soundtrack, int s0, int s1, bool loop) {
   if (m_player) {
     try {
       m_player->play(soundtrack, s0, s1, loop);
-    } catch (TSoundDeviceException &e) {
+    } catch (TSoundDeviceException &) {
       // Optionally log the exception, but at least we avoid empty catch
       // For now, just ignore as before, but with a comment
       // TODO: Consider logging

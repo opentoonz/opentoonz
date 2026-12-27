@@ -337,8 +337,10 @@ public:
     { return m_parent; }
   inline TVariant* parent()
     { return m_parent; }
-  inline int parentIndex() const
-    { return m_parent || !m_parentField ? this - &m_parent->m_list.front() : 0; }
+  inline int parentIndex() const {
+    return m_parent && !m_parentField ? (int)(this - &m_parent->m_list.front())
+                                      : 0;
+  }
   inline const TStringId& parentField() const
     { return m_parentField; }
   inline bool isRoot() const
@@ -347,9 +349,10 @@ public:
   int getParentPathSize(const TVariant &parent) const;
   bool getParentPath(TVariantPath &outPath, const TVariant &parent) const;
   inline TVariantPathEntry parentPathEntry() const {
-    return !m_parent               ? TVariantPathEntry()
-         : m_parent->m_type == Map ? TVariantPathEntry(m_parentField)
-         : TVariantPathEntry( this - &m_parent->m_list.front() );
+    return !m_parent ? TVariantPathEntry()
+           : m_parent->m_type == Map
+               ? TVariantPathEntry(m_parentField)
+               : TVariantPathEntry((int)(this - &m_parent->m_list.front()));
   }
   inline int getParentPathSize() const
     { return getParentPathSize(*m_root); }

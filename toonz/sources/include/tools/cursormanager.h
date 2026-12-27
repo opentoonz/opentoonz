@@ -9,7 +9,9 @@
 
 #undef DVAPI
 #undef DVVAR
-#ifdef TNZTOOLS_EXPORTS
+// cursormanager.cpp is also compiled into toonzqt, which cannot link
+// against tnztools, so both libraries export these functions.
+#if defined(TNZTOOLS_EXPORTS) || defined(TOONZQT_EXPORTS)
 #define DVAPI DV_EXPORT_API
 #define DVVAR DV_EXPORT_VAR
 #else

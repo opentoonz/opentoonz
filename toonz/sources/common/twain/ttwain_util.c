@@ -71,7 +71,7 @@ l'immagine)
   static int TTWAIN_IsItemInList(void *list, void *item, TUINT32 list_count,
                                  TUINT32 item_size);
 
-  static const size_t DCItemSize[13] = {
+  static const TUINT32 DCItemSize[13] = {
       sizeof(TW_INT8),   sizeof(TW_INT16),  sizeof(TW_INT32), sizeof(TW_UINT8),
       sizeof(TW_UINT16), sizeof(TW_UINT32), sizeof(TW_BOOL),  sizeof(TW_FIX32),
       sizeof(TW_FRAME),  sizeof(TW_STR32),  sizeof(TW_STR64), sizeof(TW_STR128),

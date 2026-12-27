@@ -2517,7 +2517,10 @@ m_index) == value)
 //*****************************************************************************
 
 SettingsPage::SettingsPage(QWidget *parent)
-    : QScrollArea(parent), m_updating(false) {
+    : QScrollArea(parent)
+    , m_paramsPage(nullptr)
+    , m_paramsLayout(nullptr)
+    , m_updating(false) {
   bool ret = true;
 
   setObjectName("styleEditorPage");  // It is necessary for the styleSheet
@@ -2544,12 +2547,11 @@ SettingsPage::SettingsPage(QWidget *parent)
                 SLOT(onAutofillChanged()));
   assert(ret);
 
-  // Prepare the style parameters layout
-  m_paramsLayout = new QGridLayout;
-  m_paramsLayout->setContentsMargins(0, 0, 0, 0);
-  m_paramsLayout->setVerticalSpacing(8);
-  m_paramsLayout->setHorizontalSpacing(5);
-  paramsContainerLayout->addLayout(m_paramsLayout);
+  // Prepare the layout holding the style parameters pages
+  m_pagesLayout = new QVBoxLayout;
+  m_pagesLayout->setContentsMargins(0, 0, 0, 0);
+  m_pagesLayout->setSpacing(0);
+  paramsContainerLayout->addLayout(m_pagesLayout);
 
   paramsContainerLayout->addStretch(1);
 
@@ -2582,170 +2584,199 @@ void SettingsPage::enableAutopaintToggle(bool enabled) {
 //-----------------------------------------------------------------------------
 
 void SettingsPage::setStyle(const TColorStyleP &editedStyle) {
-  struct locals {
-    inline static void clearLayout(QLayout *layout) {
-      QLayoutItem *item;
-      while ((item = layout->takeAt(0)) != 0) {
-        delete item->layout();
-        delete item->spacerItem();
-        delete item->widget();
-        delete item;
-      }
-    }
-  };  // locals
-
-  // NOTE: Layout reubilds must be avoided whenever possible. In particular, be
-  // warned that this
-  // function may be invoked when signals emitted from this function are still
-  // "flying"...
-
-  bool clearLayout =
-      m_editedStyle &&
-      !(editedStyle && typeid(*m_editedStyle) == typeid(*editedStyle));
-  bool buildLayout =
-      editedStyle &&
-      !(m_editedStyle && typeid(*m_editedStyle) == typeid(*editedStyle));
-
   m_editedStyle = editedStyle;
   m_revertMyPaintButton->setVisible(
       dynamic_cast<TMyPaintBrushStyle *>(m_editedStyle.getPointer()));
   m_saveMyPaintButton->setVisible(
       dynamic_cast<TMyPaintBrushStyle *>(m_editedStyle.getPointer()));
 
-  if (clearLayout) locals::clearLayout(m_paramsLayout);
+  // Building the parameter widgets is slow for styles with many parameters
+  // (MyPaint brushes: over 150 ms), so it waits until the page is shown.
+  if (isVisible()) updateParamsPage();
+  updateValues();
+}
 
-  if (buildLayout) {
-    assert(m_paramsLayout->count() == 0);
+//-----------------------------------------------------------------------------
 
-    // Assign new settings widgets - one label/editor for each parameter
-    bool ret = true;
+void SettingsPage::showEvent(QShowEvent *e) {
+  QScrollArea::showEvent(e);
+  updateParamsPage();
+  updateValues();
+}
 
-    int p, pCount = editedStyle->getParamCount();
-    for (p = 0; p != pCount; ++p) {
-      // Assign label
-      QLabel *label = new QLabel(editedStyle->getParamNames(p));
-      m_paramsLayout->addWidget(label, p, 0);
+//-----------------------------------------------------------------------------
 
-      // Assign parameter
-      switch (editedStyle->getParamType(p)) {
-      case TColorStyle::BOOL: {
-        QCheckBox *checkBox = new QCheckBox;
-        m_paramsLayout->addWidget(checkBox, p, 1);
+bool SettingsPage::paramsMatchStyle() const {
+  if (!m_paramsPage) return false;
+  for (const auto &page : m_paramsPages)
+    if (page.second == m_paramsPage)
+      return page.first.first == std::type_index(typeid(*m_editedStyle)) &&
+             page.first.second == m_editedStyle->getParamCount();
+  return false;
+}
 
-        ret = QObject::connect(checkBox, SIGNAL(toggled(bool)), this,
-                               SLOT(onValueChanged())) &&
-              ret;
+//-----------------------------------------------------------------------------
 
-        break;
-      }
+void SettingsPage::updateParamsPage() {
+  QWidget *page = nullptr;
+  if (m_editedStyle && m_editedStyle->getParamCount() > 0) {
+    // Parameter widgets are kept per style type, so switching between style
+    // types does not rebuild them.
+    std::pair<std::type_index, int> key(typeid(*m_editedStyle),
+                                        m_editedStyle->getParamCount());
+    auto it = m_paramsPages.find(key);
+    if (it == m_paramsPages.end())
+      it = m_paramsPages.emplace(key, buildParamsPage()).first;
+    page = it->second;
+  }
+  if (page == m_paramsPage) return;
 
-      case TColorStyle::INT: {
-        DVGui::IntField *intField = new DVGui::IntField;
-        m_paramsLayout->addWidget(intField, p, 1);
+  if (m_paramsPage) m_paramsPage->hide();
+  m_paramsPage   = page;
+  m_paramsLayout = page ? static_cast<QGridLayout *>(page->layout()) : nullptr;
+  if (m_paramsPage) m_paramsPage->show();
+}
 
-        int min, max;
-        m_editedStyle->getParamRange(p, min, max);
+//-----------------------------------------------------------------------------
 
-        intField->setRange(min, max);
-        if (p == TrailStyles::frameOffsetParam &&
-            TrailStyles::isTrail(m_editedStyle.getPointer())) {
-          intField->setObjectName("trailFrameOffset");
-          // Drawing IDs can be sparse or start well above the frame count.
-          // Keep direct numeric entry; a count-limited slider would be
-          // misleading.
-          intField->enableSlider(false);
-          intField->enableRoller(true);
-          const QString help =
-              tr("Source drawing number: 0 keeps the automatic start or "
-                 "current cycle. "
-                 "A positive number starts at that drawing; Repeat holds it. "
-                 "Nonexistent drawing numbers are ignored, not wrapped. "
-                 "Affects new strokes only; Frame Range ignores this setting.");
-          intField->setToolTip(help);
-          label->setToolTip(help);
-        }
+QWidget *SettingsPage::buildParamsPage() {
+  QWidget *page = new QWidget;
+  page->hide();
+  m_pagesLayout->addWidget(page);
 
-        ret = QObject::connect(intField, SIGNAL(valueChanged(bool)), this,
-                               SLOT(onValueChanged(bool))) &&
-              ret;
+  QGridLayout *layout = new QGridLayout(page);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setVerticalSpacing(8);
+  layout->setHorizontalSpacing(5);
 
-        break;
-      }
+  // Assign new settings widgets - one label/editor for each parameter
+  bool ret = true;
 
-      case TColorStyle::ENUM: {
-        QComboBox *comboBox = new QComboBox;
-        if (p == TrailStyles::cycleParam &&
-            TrailStyles::isTrail(m_editedStyle.getPointer()))
-          comboBox->setObjectName("trailCycleMode");
-        m_paramsLayout->addWidget(comboBox, p, 1);
+  int p, pCount = m_editedStyle->getParamCount();
+  for (p = 0; p != pCount; ++p) {
+    // Assign label
+    QLabel *label = new QLabel(m_editedStyle->getParamNames(p));
+    layout->addWidget(label, p, 0);
 
-        QStringList items;
-        m_editedStyle->getParamRange(p, items);
+    // Assign parameter
+    switch (m_editedStyle->getParamType(p)) {
+    case TColorStyle::BOOL: {
+      QCheckBox *checkBox = new QCheckBox;
+      layout->addWidget(checkBox, p, 1);
 
-        comboBox->addItems(items);
+      ret = QObject::connect(checkBox, SIGNAL(toggled(bool)), this,
+                             SLOT(onValueChanged())) &&
+            ret;
 
-        ret = QObject::connect(comboBox, SIGNAL(currentIndexChanged(int)), this,
-                               SLOT(onValueChanged())) &&
-              ret;
-
-        break;
-      }
-
-      case TColorStyle::DOUBLE: {
-        DVGui::DoubleField *doubleField = new DVGui::DoubleField;
-        m_paramsLayout->addWidget(doubleField, p, 1);
-
-        double min, max;
-        m_editedStyle->getParamRange(p, min, max);
-
-        doubleField->setRange(min, max);
-
-        ret = QObject::connect(doubleField, SIGNAL(valueChanged(bool)), this,
-                               SLOT(onValueChanged(bool))) &&
-              ret;
-
-        break;
-      }
-
-      case TColorStyle::FILEPATH: {
-        DVGui::FileField *fileField = new DVGui::FileField;
-        m_paramsLayout->addWidget(fileField, p, 1);
-
-        QStringList extensions;
-        m_editedStyle->getParamRange(p, extensions);
-
-        fileField->setFileMode(QFileDialog::AnyFile);
-        fileField->setFilters(extensions);
-
-        fileField->setPath(QString::fromStdWString(
-            editedStyle->getParamValue(TColorStyle::TFilePath_tag(), p)
-                .getWideString()));
-
-        ret = QObject::connect(fileField, SIGNAL(pathChanged()), this,
-                               SLOT(onValueChanged())) &&
-              ret;
-
-        break;
-      }
-      }
-
-      // "reset to default" button
-      if (m_editedStyle->hasParamDefault(p)) {
-        QPushButton *pushButton = new QPushButton;
-        pushButton->setToolTip(tr("Reset to default"));
-        pushButton->setIcon(createQIcon("delete"));
-        pushButton->setFixedSize(24, 24);
-        m_paramsLayout->addWidget(pushButton, p, 2);
-        ret = QObject::connect(pushButton, SIGNAL(clicked(bool)), this,
-                               SLOT(onValueReset())) &&
-              ret;
-      }
-
-      assert(ret);
+      break;
     }
+
+    case TColorStyle::INT: {
+      DVGui::IntField *intField = new DVGui::IntField;
+      layout->addWidget(intField, p, 1);
+
+      int min, max;
+      m_editedStyle->getParamRange(p, min, max);
+
+      intField->setRange(min, max);
+      if (p == TrailStyles::frameOffsetParam &&
+          TrailStyles::isTrail(m_editedStyle.getPointer())) {
+        intField->setObjectName("trailFrameOffset");
+        // Drawing IDs can be sparse or start well above the frame count.
+        // Keep direct numeric entry; a count-limited slider would be
+        // misleading.
+        intField->enableSlider(false);
+        intField->enableRoller(true);
+        const QString help =
+            tr("Source drawing number: 0 keeps the automatic start or "
+               "current cycle. "
+               "A positive number starts at that drawing; Repeat holds it. "
+               "Nonexistent drawing numbers are ignored, not wrapped. "
+               "Affects new strokes only; Frame Range ignores this setting.");
+        intField->setToolTip(help);
+        label->setToolTip(help);
+      }
+
+      ret = QObject::connect(intField, SIGNAL(valueChanged(bool)), this,
+                             SLOT(onValueChanged(bool))) &&
+            ret;
+
+      break;
+    }
+
+    case TColorStyle::ENUM: {
+      QComboBox *comboBox = new QComboBox;
+      if (p == TrailStyles::cycleParam &&
+          TrailStyles::isTrail(m_editedStyle.getPointer()))
+        comboBox->setObjectName("trailCycleMode");
+      layout->addWidget(comboBox, p, 1);
+
+      QStringList items;
+      m_editedStyle->getParamRange(p, items);
+
+      comboBox->addItems(items);
+
+      ret = QObject::connect(comboBox, SIGNAL(currentIndexChanged(int)), this,
+                             SLOT(onValueChanged())) &&
+            ret;
+
+      break;
+    }
+
+    case TColorStyle::DOUBLE: {
+      DVGui::DoubleField *doubleField = new DVGui::DoubleField;
+      layout->addWidget(doubleField, p, 1);
+
+      double min, max;
+      m_editedStyle->getParamRange(p, min, max);
+
+      doubleField->setRange(min, max);
+
+      ret = QObject::connect(doubleField, SIGNAL(valueChanged(bool)), this,
+                             SLOT(onValueChanged(bool))) &&
+            ret;
+
+      break;
+    }
+
+    case TColorStyle::FILEPATH: {
+      DVGui::FileField *fileField = new DVGui::FileField;
+      layout->addWidget(fileField, p, 1);
+
+      QStringList extensions;
+      m_editedStyle->getParamRange(p, extensions);
+
+      fileField->setFileMode(QFileDialog::AnyFile);
+      fileField->setFilters(extensions);
+
+      fileField->setPath(QString::fromStdWString(
+          m_editedStyle->getParamValue(TColorStyle::TFilePath_tag(), p)
+              .getWideString()));
+
+      ret = QObject::connect(fileField, SIGNAL(pathChanged()), this,
+                             SLOT(onValueChanged())) &&
+            ret;
+
+      break;
+    }
+    }
+
+    // "reset to default" button
+    if (m_editedStyle->hasParamDefault(p)) {
+      QPushButton *pushButton = new QPushButton;
+      pushButton->setToolTip(tr("Reset to default"));
+      pushButton->setIcon(createQIcon("delete"));
+      pushButton->setFixedSize(24, 24);
+      layout->addWidget(pushButton, p, 2);
+      ret = QObject::connect(pushButton, SIGNAL(clicked(bool)), this,
+                             SLOT(onValueReset())) &&
+            ret;
+    }
+
+    assert(ret);
   }
 
-  updateValues();
+  return page;
 }
 
 //-----------------------------------------------------------------------------
@@ -2767,6 +2798,9 @@ void SettingsPage::updateValues() {
       dynamic_cast<TMyPaintBrushStyle *>(m_editedStyle.getPointer());
   if (myPaintStyle)
     m_revertMyPaintButton->setEnabled(!myPaintStyle->getBaseValues().empty());
+
+  // Parameter widgets not built yet for this style: done when shown
+  if (!paramsMatchStyle()) return;
 
   int p, pCount = m_editedStyle->getParamCount();
   for (p = 0; p != pCount; ++p) {
@@ -2866,6 +2900,9 @@ void SettingsPage::onAutofillChanged() {
 //-----------------------------------------------------------------------------
 
 int SettingsPage::getParamIndex(const QWidget *widget) {
+  // Widgets of a page built for another style type can still emit, e.g. when
+  // losing focus as their page is hidden: ignore them.
+  if (!m_editedStyle || !paramsMatchStyle()) return -1;
   int p, pCount = m_paramsLayout->rowCount();
   for (p = 0; p != pCount; ++p)
     for (int c = 0; c < 3; ++c)
@@ -2877,13 +2914,10 @@ int SettingsPage::getParamIndex(const QWidget *widget) {
 //-----------------------------------------------------------------------------
 
 void SettingsPage::onValueReset() {
-  assert(m_editedStyle);
-
   // Extract the parameter index
   QWidget *senderWidget = static_cast<QWidget *>(sender());
   int p                 = getParamIndex(senderWidget);
-
-  assert(0 <= p && p < m_editedStyle->getParamCount());
+  if (p < 0) return;
   m_editedStyle->setParamDefault(p);
   if (dynamic_cast<TMyPaintBrushStyle *>(m_editedStyle.getPointer()))
     updateValues();
@@ -2948,13 +2982,10 @@ void SettingsPage::onMyPaintSaveAs() {
 //-----------------------------------------------------------------------------
 
 void SettingsPage::onValueChanged(bool isDragging) {
-  assert(m_editedStyle);
-
   // Extract the parameter index
   QWidget *senderWidget = static_cast<QWidget *>(sender());
   int p                 = getParamIndex(senderWidget);
-
-  assert(0 <= p && p < m_editedStyle->getParamCount());
+  if (p < 0) return;
 
   // Update the style's parameter value
   switch (m_editedStyle->getParamType(p)) {

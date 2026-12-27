@@ -428,14 +428,14 @@ void extendInk2InkFill(const TRasterCM32P &r, const TPoint &p, bool right,
     // Check if leak
     int tone, oldTone;
     if (right)
-      for (int x = seed.xb; x > seed.xd; x--) {
+      for (int x = seed.xb; x > (int)seed.xd; x--) {
         tone    = (r->pixels(seed.y + dy) + x)->getTone();
         oldTone = (r->pixels(seed.y) + x)->getTone();
         if (oldTone == 0) continue;
         if (tone >= oldTone) return false;
       }
     else
-      for (int x = seed.xa; x < seed.xc; x++) {
+      for (int x = seed.xa; x < (int)seed.xc; x++) {
         tone    = (r->pixels(seed.y + dy) + x)->getTone();
         oldTone = (r->pixels(seed.y) + x)->getTone();
         if (oldTone == 0) continue;
@@ -451,7 +451,7 @@ void extendInk2InkFill(const TRasterCM32P &r, const TPoint &p, bool right,
     extendSeed seed;
     seed.y = yy;
     getRowInk2Ink(r, TPoint(xx, yy), seed, right, paint, maxLength, saver);
-    if (seed.xd - seed.xc + 1 > maxLength) break;
+    if (seed.xd - seed.xc + 1 > (UINT)maxLength) break;
     seeds.push_back(seed);
     if (isLineClosed(seed)) areaClosed = true;
     if (areaClosed) {
