@@ -24,12 +24,16 @@ We will first review the request, then we will accept it, add comments for rewor
 0. `pull` the latest changes form the `master` branch of the upstream.
   - `git pull upstream master` or `git pull --rebase upstream master`.
   - apply [clang-format 14](https://clang.llvm.org/docs/ClangFormat.html) with `toonz/sources/.clang-format`.
-    - CI uses `clang-format-14` and checks only changed C/C++ lines. Other versions
-      may produce different formatting even with the same configuration.
+    - CI uses `clang-format-14` to check C/C++ lines added or modified by the pull request.
+      It compares the PR head with its merge base so changes made only on the target branch
+      are excluded. Other versions of clang-format may produce different results.
     - To install version 14.0.6 with Python: `python -m pip install clang-format==14.0.6`.
-    - With source changes committed or staged, run from the repository root to format changed lines:
-      `git clang-format --binary clang-format --style=file upstream/master -- toonz/sources`.
+    - For a PR targeting `master`, run `git fetch upstream` from the repository root.
+      With your source changes committed or staged, format the changed lines in Git Bash or PowerShell with
+      `git clang-format --binary clang-format --style=file "$(git merge-base upstream/master HEAD)" -- toonz/sources`.
     - If your executable is named `clang-format-14`, use `--binary clang-format-14` instead.
+    - If `git clang-format` skips a path containing spaces, use the line ranges from the CI log
+      directly, for example `clang-format -i --style=file --lines=10:15 "toonz/sources/my file.cpp"`.
   - `git commit` them.
   - `git push origin your-branch-name`.
 0. make a pull request.
