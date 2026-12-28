@@ -1123,7 +1123,8 @@ SelectionToolOptionsBox::SelectionToolOptionsBox(QWidget *parent, TTool *tool,
     : ToolOptionsBox(parent)
     , m_tool(tool)
     , m_isVectorSelction(false)
-    , m_setSaveboxCheckbox(0) {
+    , m_setSaveboxCheckbox(0)
+    , m_preventJaggiesCheckbox(0) {
   TPropertyGroup *props = tool->getProperties(0);
   assert(props->getPropertyCount() > 0);
 
@@ -1158,11 +1159,12 @@ SelectionToolOptionsBox::SelectionToolOptionsBox(QWidget *parent, TTool *tool,
       m_setSaveboxCheckbox =
           new ToolOptionCheckbox(rasterSelectionTool, modifySetSaveboxProp);
 
-    if (QWidget *preventJaggies =
-            dynamic_cast<QWidget *>(m_controls.value("Prevent Jaggies")))
-      preventJaggies->setToolTip(
-          tr("Redraw the edges of artwork without antialiasing when it is "
-             "transformed, instead of rotating their pixels"));
+    m_preventJaggiesCheckbox =
+        dynamic_cast<QWidget *>(m_controls.value("Prevent Jaggies"));
+    if (m_preventJaggiesCheckbox)
+      m_preventJaggiesCheckbox->setToolTip(
+          tr("Redraw hard edges cleanly when the selection is transformed.\n"
+             "Requires No Antialiasing."));
   }
 
   m_hFlipButton = new QPushButton(this);
@@ -1355,6 +1357,12 @@ void SelectionToolOptionsBox::updateStatus() {
       if (w && w != m_setSaveboxCheckbox) w->setEnabled(!disable);
     }
     if (disable) return;
+  }
+
+  if (m_preventJaggiesCheckbox) {
+    RasterSelectionTool *tool = dynamic_cast<RasterSelectionTool *>(m_tool);
+    m_preventJaggiesCheckbox->setEnabled(tool &&
+                                         tool->getNoAntialiasingValue());
   }
 
   m_scaleXField->updateStatus();

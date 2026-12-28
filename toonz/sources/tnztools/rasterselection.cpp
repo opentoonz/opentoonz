@@ -1276,18 +1276,17 @@ void RasterSelection::pasteFloatingSelection() {
     m_floatingSelection = transformed;
     m_affine            = TAffine();
   }
-  const bool noAntialiasing = m_noAntialiasing || m_preventJaggies;
 
   if (m_transformationCount > 0 || m_isPastedSelection)
     TUndoManager::manager()->add(new UndoPasteFloatingSelection(
         this, m_currentImageCell.getSimpleLevel(), m_oldPalette.getPointer(),
-        noAntialiasing));
+        m_noAntialiasing));
   else if (m_transformationCount == 0)
     TUndoManager::manager()->popUndo(-1, true);
 
   TRectD wRect = getSelectionBbox();
   pasteFloatingSelectionWithoutUndo(m_currentImage, m_floatingSelection,
-                                    m_affine, wRect, noAntialiasing);
+                                    m_affine, wRect, m_noAntialiasing);
 
   ToolUtils::updateSaveBox(m_currentImageCell.getSimpleLevel(),
                            m_currentImageCell.getFrameId());

@@ -251,7 +251,10 @@ public:
   }
   bool onPropertyChanged(std::string propertyName) override;
   bool getNoAntialiasingValue() { return m_noAntialiasing.getValue(); }
-  bool getPreventJaggiesValue() { return m_preventJaggies.getValue(); }
+  //! Jaggies are only prevented when edges are kept without antialiasing.
+  bool getPreventJaggiesValue() {
+    return m_noAntialiasing.getValue() && m_preventJaggies.getValue();
+  }
 
   bool isSelectionEditable() override { return m_rasterSelection.isEditable(); }
 

@@ -89,8 +89,7 @@ void RasterFreeDeformer::deformImage() {
   TRasterP newRas(m_newRas);  // Someway, conversion from TRasterCM32P to
                               // TRasterP is not automatic
   distort(newRas, m_ras, dist, destRect.getP00(),
-          m_noAntialiasing || m_preventJaggies ? TRop::ClosestPixel
-                                               : TRop::Bilinear);
+          m_noAntialiasing ? TRop::ClosestPixel : TRop::Bilinear);
 }
 
 //=============================================================================
@@ -960,7 +959,7 @@ void RasterSelectionTool::doOnActivate() {
   m_noAntialiasing.setValue(NoAntialiasing);
   m_rasterSelection.setNoAntialiasing(m_noAntialiasing.getValue());
   m_preventJaggies.setValue(PreventJaggies);
-  m_rasterSelection.setPreventJaggies(m_preventJaggies.getValue());
+  m_rasterSelection.setPreventJaggies(getPreventJaggiesValue());
 
   TTool::getApplication()
       ->getCurrentTool()
@@ -1058,10 +1057,12 @@ bool RasterSelectionTool::onPropertyChanged(std::string propertyName) {
   if (propertyName == m_noAntialiasing.getName()) {
     NoAntialiasing = m_noAntialiasing.getValue() ? 1 : 0;
     m_rasterSelection.setNoAntialiasing(m_noAntialiasing.getValue());
+    m_rasterSelection.setPreventJaggies(getPreventJaggiesValue());
+    invalidate();
   }
   if (propertyName == m_preventJaggies.getName()) {
     PreventJaggies = m_preventJaggies.getValue() ? 1 : 0;
-    m_rasterSelection.setPreventJaggies(m_preventJaggies.getValue());
+    m_rasterSelection.setPreventJaggies(getPreventJaggiesValue());
     invalidate();
   }
 
