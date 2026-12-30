@@ -1,5 +1,6 @@
 #pragma once
 
+#include <qmutex.h>
 #ifndef TTHREADMESSAGE_H
 #define TTHREADMESSAGE_H
 
@@ -82,17 +83,8 @@ public:
 
 #else
 
-class DVAPI Mutex final : public QMutex {
-public:
-  Mutex() : QMutex(QMutex::Recursive) {}
-
-private:
-  // not implemented
-  Mutex(const Mutex &);
-  Mutex &operator=(const Mutex &);
-};
-
-typedef QMutexLocker MutexLocker;
+using Mutex = QRecursiveMutex;
+using MutexLocker = QMutexLocker;
 
 #endif
 

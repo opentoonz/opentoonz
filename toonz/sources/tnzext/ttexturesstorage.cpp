@@ -16,6 +16,7 @@
 #include <QMutexLocker>
 
 #include "ext/ttexturesstorage.h"
+#include <qmutex.h>
 
 //***************************************************************************************
 //    Local namespace - structures
@@ -40,7 +41,7 @@ private:
 
 namespace {
 
-QMutex l_mutex(QMutex::Recursive);  // A mutex is needed to synchronize access
+QRecursiveMutex l_mutex;  // A mutex is needed to synchronize access
                                     // to the following objects
 
 std::map<int, TexturesContainer *>
