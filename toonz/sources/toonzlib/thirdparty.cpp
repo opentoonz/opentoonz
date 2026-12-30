@@ -93,7 +93,7 @@ bool checkFFmpeg() {
 
 //-----------------------------------------------------------------------------
 
-QString autodetectFFmpegViaPath() {
+static QString autodetectFFmpegViaPath() {
   QString command;
   QStringList arguments;
 

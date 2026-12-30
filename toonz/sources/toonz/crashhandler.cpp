@@ -429,7 +429,7 @@ static void printBacktrace(std::string &out) {
   free(bts);
 }
 
-void signalHandler(int sig) {
+static void signalHandler(int sig) {
   static volatile bool handling = false;
 
   const char *reason = "Unknown";

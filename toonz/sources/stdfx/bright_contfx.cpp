@@ -116,7 +116,7 @@ void doBrightnessContrast(TRasterPT<PIXEL> ras, double contrast,
   ras->unlock();
 }
 
-void my_compute_lut_float(double contrast, double brightness,
+static void my_compute_lut_float(double contrast, double brightness,
                           std::vector<float> &lut, float &d0, float &d1) {
   int i;
   float value, nvalue, power;
@@ -165,7 +165,7 @@ void my_compute_lut_float(double contrast, double brightness,
        float(TPixel64::maxChannelValue);
 }
 
-void doBrightnessContrastFloat(TRasterFP ras, double contrast,
+static void doBrightnessContrastFloat(TRasterFP ras, double contrast,
                                double brightness) {
   int lx = ras->getLx();
   int ly = ras->getLy();

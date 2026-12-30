@@ -42,7 +42,7 @@
 
 using namespace DVGui;
 
-TFilePath getStdDocumentsPath() {
+static TFilePath getStdDocumentsPath() {
   QString documentsPath =
       QStandardPaths::standardLocations(QStandardPaths::DocumentsLocation)[0];
   return TFilePath(documentsPath);

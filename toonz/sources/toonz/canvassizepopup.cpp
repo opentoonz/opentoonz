@@ -233,7 +233,7 @@ int getPixelLength(double measuredLength, TMeasure *measure, double dpi,
 
 }  // namespace
 
-bool isRasterCanvasLevel(TXshSimpleLevel *sl) {
+static bool isRasterCanvasLevel(TXshSimpleLevel *sl) {
   if (!sl) return false;
   int type = sl->getType();
   return type == TZP_XSHLEVEL || type == OVL_XSHLEVEL || type == TZI_XSHLEVEL;

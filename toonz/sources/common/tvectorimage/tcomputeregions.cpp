@@ -258,7 +258,7 @@ struct GridCellHash {
 
 //! The cell of size \b cellSize containing \b p, false if p is too far or
 //! not finite to have one.
-bool gridCellOf(const TPointD &p, double cellSize, GridCell &c) {
+static bool gridCellOf(const TPointD &p, double cellSize, GridCell &c) {
   double x = std::floor(p.x / cellSize), y = std::floor(p.y / cellSize);
   if (!(std::abs(x) < 1e15 && std::abs(y) < 1e15)) return false;
   c = GridCell((long long)x, (long long)y);

@@ -997,7 +997,7 @@ void DvItemViewerPanel::setMissingTextColor(const QColor &color) {
 
 //-----------------------------------------------
 
-QColor commandFocusEdge(const QColor &selectionColor) {
+static QColor commandFocusEdge(const QColor &selectionColor) {
   const int luminance =
       (selectionColor.red() * 299 + selectionColor.green() * 587 +
        selectionColor.blue() * 114) /
@@ -1008,7 +1008,7 @@ QColor commandFocusEdge(const QColor &selectionColor) {
                 (selectionColor.blue() + toward) / 2);
 }
 
-void drawCommandFocusFrame(QPainter &p, const QRect &selectionRect,
+static void drawCommandFocusFrame(QPainter &p, const QRect &selectionRect,
                            const QColor &selectionColor,
                            TSelection *selection) {
   if (!selectionRect.isValid() || TSelection::getCurrent() != selection) return;

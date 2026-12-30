@@ -72,7 +72,7 @@
 
 TEnv::IntVar ExportUseMarkers("ExportUseMarkers", 1);
 
-bool checkForMeshColumns(TXsheet *xsh,
+static bool checkForMeshColumns(TXsheet *xsh,
                          std::vector<TXshChildLevel *> &childLevels) {
   bool foundMesh = false;
   int count      = xsh->getColumnCount();
