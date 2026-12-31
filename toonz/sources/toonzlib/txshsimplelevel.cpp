@@ -1475,9 +1475,16 @@ static void saveBackup(TFilePath path, bool onlyIfMissing = false) {
 //-----------------------------------------------------------------------------
 
 void TXshSimpleLevel::saveMissingBackup(const TFilePath& path) const {
-  if (Preferences::instance()->isBackupEnabled() &&
-      !getProperties()->isStopMotionLevel())
-    saveBackup(path, true);
+  if (!Preferences::instance()->isBackupEnabled() ||
+      getProperties()->isStopMotionLevel())
+    return;
+
+  saveBackup(path, true);
+  if (path.getType() == "tlv") {
+    TFilePath palettePath = path.withNoFrame().withType("tpl");
+    if (TSystem::doesExistFileOrLevel(palettePath))
+      saveBackup(palettePath, true);
+  }
 }
 
 //-----------------------------------------------------------------------------
