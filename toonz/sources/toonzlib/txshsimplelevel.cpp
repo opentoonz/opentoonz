@@ -1435,7 +1435,7 @@ static void saveBackup(TFilePath path, bool onlyIfMissing = false) {
         TSystem::readDirectory(path.getParentDir(), false, true);
     for (TFilePathSet::iterator file = files.begin(); file != files.end();
          ++file) {
-      if (file->getLevelName() == path.getLevelName())
+      if (!file->isLevelName() && file->getLevelName() == path.getLevelName())
         saveBackup(*file, onlyIfMissing);
     }
     return;
@@ -1443,8 +1443,13 @@ static void saveBackup(TFilePath path, bool onlyIfMissing = false) {
 
   TFilePath backup = path.withType(path.getType() + ".bak");
   if (onlyIfMissing) {
-    if (!TSystem::doesExistFileOrLevel(backup))
-      TSystem::copyFile(backup, path, false);
+    if (!TSystem::doesExistFileOrLevel(backup)) {
+      try {
+        TSystem::copyFile(backup, path, false);
+      } catch (...) {
+        TLogger::warning() << "Can't create missing level backup for " << path;
+      }
+    }
     return;
   }
 
