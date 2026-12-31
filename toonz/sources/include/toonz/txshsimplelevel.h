@@ -260,6 +260,9 @@ public:
   //! Saves the level to disk, with the same path deduction from load()
   void save() override;
 
+  //! Back up the existing level or sequence frames that lack a backup.
+  void saveMissingBackup(const TFilePath &path) const;
+
   /*!
     Save the level in the specified fp.
     The oldFp is used when the current scene path change...
