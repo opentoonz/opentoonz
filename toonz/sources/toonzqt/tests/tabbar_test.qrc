@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/Resources">
+        <!-- TabBar requests an SVG name. A PPM marker works without an SVG plugin.
+             Leave the unselected icon absent to exercise a null pixmap. -->
+        <file alias="marker_on.svg">marker.ppm</file>
+    </qresource>
+</RCC>
