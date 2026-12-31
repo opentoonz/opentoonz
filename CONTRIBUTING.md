@@ -27,6 +27,14 @@ We will first review the request, then we will accept it, add comments for rewor
     - CI uses `clang-format-14` to check C/C++ lines added or modified by the pull request.
       It compares the PR head with its merge base so changes made only on the target branch
       are excluded. Other versions of clang-format may produce different results.
+    - Trailing whitespace, mixed tabs and spaces in indentation, and identifiable
+      block indentation errors on changed lines fail the check. Other formatting
+      differences (including alignment and wrapping) are suggestions.
+    - When clang-format suggests edits, download `clang-format-patch` from the
+      **clang-format Check** workflow run. Extract it at the repository root,
+      review the diff, then run `git apply --check clang-format.patch` followed
+      by `git apply clang-format.patch`. Check the result before committing.
+      The formatter can adjust adjacent lines and may leave some issues for manual repair.
     - To install version 14.0.6 with Python: `python -m pip install clang-format==14.0.6`.
     - For a PR targeting `master`, run `git fetch upstream` from the repository root.
       With your source changes committed or staged, format the changed lines in Git Bash or PowerShell with
