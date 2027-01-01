@@ -235,6 +235,8 @@ enum PreferencesItemId {
   guidedDrawingType,
   guidedAutoInbetween,
   guidedInterpolationType,
+  inbetweenRetainConnections,
+  pairStrokeMarker,
   // OSX shared memory settings
   shmmax,
   shmseg,

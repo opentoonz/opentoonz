@@ -343,6 +343,12 @@ public:
       bool toBeModified,
       int subsampling = 0);  //!< Returns the image to be edited by the tool.
 
+  //! Whether the current xsheet cell is a pose or a hold of a shape tween: it
+  //! holds the tween's key drawing but shows something else, so nothing may be
+  //! edited through it. Writing tools get no image there, reading tools get
+  //! what is shown.
+  static bool isShapeTweenCell();
+
   TImage *touchImage();  //!< Returns a pointer to the actual image - the
                          //!  one of the frame that has been selected.
 

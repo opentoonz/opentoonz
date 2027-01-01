@@ -598,6 +598,10 @@
 
 		<file>icons/dark/actions/16x16/export_oca.svg</file>
 		<file>icons/dark/actions/16x16/import_oca.svg</file>
+		<file>icons/dark/actions/16x16/shapetween_create.svg</file>
+		<file>icons/dark/actions/16x16/shapetween_remove.svg</file>
+		<file>icons/dark/actions/16x16/shapetween_set_hold.svg</file>
+		<file>icons/dark/actions/16x16/shapetween_set_inbetween.svg</file>
 
 		<!-- Keyframe -->
 		<file>icons/dark/actions/20x20/keyframe.svg</file>

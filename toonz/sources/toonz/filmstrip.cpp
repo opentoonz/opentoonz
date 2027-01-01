@@ -43,6 +43,7 @@
 // Qt includes
 #include <QPainter>
 #include <QScrollBar>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QPushButton>
 #include <QSettings>
@@ -1704,6 +1705,9 @@ void FilmstripFrames::inbetween() {
     // Default -> l'ultimo valore usato
 
     m_inbetweenDialog->setValue(currentItem);
+    // The preference is the default each time the dialog opens
+    m_inbetweenDialog->setRetainConnections(
+        Preferences::instance()->getInbetweenRetainConnections());
 
     int ret = m_inbetweenDialog->exec();
     if (!ret) return;
@@ -1725,7 +1729,8 @@ void FilmstripFrames::inbetween() {
   FilmstripCmd::InbetweenInterpolation interpolation = codes[index];
 
   // inbetween
-  FilmstripCmd::inbetween(getLevel(), range.first, range.second, interpolation);
+  FilmstripCmd::inbetween(getLevel(), range.first, range.second, interpolation,
+                          m_inbetweenDialog->getRetainConnections());
 }
 
 //-----------------------------------------------------------------------------
@@ -2234,6 +2239,12 @@ InbetweenDialog::InbetweenDialog(QWidget *parent)
   addWidget(tr("Interpolation:"), m_comboBox);
   endHLayout();
 
+  m_retainConnections = new QCheckBox(tr("Retain stroke connections"), this);
+  m_retainConnections->setToolTip(
+      tr("Keep the stroke ends that meet in both drawings meeting in the "
+         "inbetweens."));
+  addWidget(m_retainConnections);
+
   QPushButton *okBtn     = new QPushButton(tr("Inbetween"), this);
   QPushButton *cancelBtn = new QPushButton(tr("Cancel"), this);
   connect(okBtn, SIGNAL(clicked()), this, SLOT(accept()));
@@ -2245,6 +2256,18 @@ InbetweenDialog::InbetweenDialog(QWidget *parent)
 //-----------------------------------------------------------------------------
 
 QString InbetweenDialog::getValue() { return m_comboBox->currentText(); }
+
+//-----------------------------------------------------------------------------
+
+void InbetweenDialog::setRetainConnections(bool on) {
+  m_retainConnections->setChecked(on);
+}
+
+//-----------------------------------------------------------------------------
+
+bool InbetweenDialog::getRetainConnections() const {
+  return m_retainConnections->isChecked();
+}
 
 //-----------------------------------------------------------------------------
 

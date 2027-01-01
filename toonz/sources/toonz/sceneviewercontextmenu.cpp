@@ -135,8 +135,11 @@ SceneViewerContextMenu::SceneViewerContextMenu(SceneViewer *parent)
 
   // onion skin
   if (Preferences::instance()->isOnionSkinEnabled() &&
-      !parent->isPreviewEnabled())
+      !parent->isPreviewEnabled()) {
+    addSeparator();
     OnioniSkinMaskGUI::addOnionSkinCommand(this);
+    addSeparator();
+  }
 
   if (tool->getTargetType() & TTool::VectorImage) {
     auto addOptionAction = [](const QString &label, const int data,

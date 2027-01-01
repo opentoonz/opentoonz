@@ -148,6 +148,7 @@ class StackedMenuBar final : public QStackedWidget {
   QMenuBar *createBatchesMenuBar();
   QMenuBar *createBrowserMenuBar();
   QMenuBar *createFullMenuBar();
+  void addShapeTweenMenu(QMenu *cellsMenu);
   QMenuBar *loadMenuBar(const TFilePath &fp);
 
 public:

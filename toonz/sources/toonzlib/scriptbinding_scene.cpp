@@ -3,7 +3,10 @@
 #include "toonz/scriptbinding_scene.h"
 #include "toonz/scriptbinding_level.h"
 #include "toonz/scriptbinding_files.h"
+#include "toonz/scriptbinding_image.h"
 #include "toonz/txshleveltypes.h"
+#include "toonz/txshlevelcolumn.h"
+#include "toonz/preferences.h"
 
 #include "tsystem.h"
 #include "tfiletype.h"
@@ -217,6 +220,47 @@ QScriptValue Scene::getCell(int row, int col) {
   } else {
     return QScriptValue();
   }
+}
+
+QScriptValue Scene::createShapeTween(int row, int col) {
+  TXshColumn *column =
+      col >= 0 ? m_scene->getXsheet()->getColumn(col) : nullptr;
+  TXshLevelColumn *levelColumn = column ? column->getLevelColumn() : nullptr;
+  int startRow, endRow;
+  if (!levelColumn ||
+      !ShapeTweens::findRange(levelColumn, row, startRow, endRow))
+    return context()->throwError(
+        tr("A shape tween needs a Toonz Vector drawing followed by another "
+           "drawing of the same level"));
+  const TShapeTween *existing = levelColumn->getShapeTween(startRow);
+  if (existing && existing->m_startRow == startRow &&
+      existing->m_endRow == endRow)
+    return context()->thisObject();
+  TShapeTween tween(startRow, endRow);
+  tween.m_retainConnections =
+      Preferences::instance()->getInbetweenRetainConnections();
+  levelColumn->addShapeTween(tween);
+  return context()->thisObject();
+}
+
+QScriptValue Scene::removeShapeTween(int row, int col) {
+  TXshColumn *column =
+      col >= 0 ? m_scene->getXsheet()->getColumn(col) : nullptr;
+  TXshLevelColumn *levelColumn = column ? column->getLevelColumn() : nullptr;
+  const TShapeTween *tween =
+      levelColumn ? levelColumn->getShapeTween(row) : nullptr;
+  if (!tween) return context()->throwError(tr("No shape tween there"));
+  std::vector<TShapeTween> tweens = levelColumn->getShapeTweens();
+  tweens.erase(tweens.begin() + (tween - &levelColumn->getShapeTweens()[0]));
+  levelColumn->setShapeTweens(tweens);
+  return context()->thisObject();
+}
+
+QScriptValue Scene::getShapeTweenFrame(int row, int col) {
+  TImageP img = ShapeTweens::getTweenedImage(m_scene->getXsheet(), row, col);
+  if (!img) return QScriptValue();
+  // The tween's image is shared with the viewer: hand out a copy.
+  return create(engine(), new Image(img->cloneImage()));
 }
 
 QScriptValue Scene::insertColumn(int col) {

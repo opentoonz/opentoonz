@@ -5,13 +5,16 @@
 
 #include "toonzqt/selection.h"
 #include "tgeometry.h"
+#include <memory>
 #include <set>
 #include <QList>
 
 class TimeStretchPopup;
 class ReframePopup;
 class TXshCell;
+class TCellData;
 class TXshSimpleLevel;
+class TUndo;
 
 //=============================================================================
 // TCellSelection
@@ -49,6 +52,10 @@ public:
 
   void copyCells();
   void pasteCells();
+  //! Paste cell data after the usual compatibility and reference checks.
+  //! additionalUndo is redone and transferred only when cells are written.
+  bool pasteCellData(const TCellData *cellData,
+                     std::unique_ptr<TUndo> &additionalUndo);
   void doPaste();  // choose pasting behavior by preference option
   void pasteDuplicateCells();
   void deleteCells();

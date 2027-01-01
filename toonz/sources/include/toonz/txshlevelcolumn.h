@@ -4,6 +4,7 @@
 #define TXSHLEVELCOLUMN_INCLUDED
 
 #include "toonz/txshcolumn.h"
+#include "toonz/tshapetween.h"
 
 #undef DVAPI
 #undef DVVAR
@@ -39,8 +40,34 @@ class DVAPI TXshLevelColumn final : public TXshCellColumn {
 
   TLevelColumnFx *m_fx;
   bool m_iconVisible;
+  //! Sorted by start row; the ranges don't overlap.
+  std::vector<TShapeTween> m_shapeTweens;
 
 public:
+  // Shape tweens
+  const std::vector<TShapeTween> &getShapeTweens() const {
+    return m_shapeTweens;
+  }
+  //! The tween whose range holds \b row, or null.
+  const TShapeTween *getShapeTween(int row) const;
+  void setShapeTweens(const std::vector<TShapeTween> &tweens);
+  //! Adds a tween, replacing those whose ranges it overlaps.
+  void addShapeTween(const TShapeTween &tween);
+  //! The tweens whose ranges lie within the \b rowCount rows from \b row, with
+  //! rows counted from \b row. They travel with those cells.
+  std::vector<TShapeTween> getShapeTweensWithin(int row, int rowCount) const;
+  //! Removes the tweens whose ranges lie within those rows.
+  void removeShapeTweensWithin(int row, int rowCount);
+  //! Adds tweens whose rows are counted from \b row.
+  void addShapeTweensAt(int row, const std::vector<TShapeTween> &tweens);
+
+  // Tweens follow the cells which are inserted and removed
+  void insertEmptyCells(int row, int rowCount = 1) override;
+  //! Removing rows loses tween data that inserting them back can't restore:
+  //! the holds on those rows, the tweens lying within them and where a tween
+  //! started. An undo which inserts removed rows back must restore a
+  //! ShapeTweens::ColumnSnapshot taken before the edit.
+  void removeCells(int row, int rowCount = 1) override;
   // Icon visibility management
   bool isIconVisible() const { return m_iconVisible; }
   void setIconVisible(bool visible) { m_iconVisible = visible; }

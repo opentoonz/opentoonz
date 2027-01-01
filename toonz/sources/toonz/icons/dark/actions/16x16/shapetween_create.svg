@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 16 16" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:affinity="https://www.affinity.studio/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
+    <path d="M4.019,10L-0,10L-0,-0L10,-0L10,4.019C9.659,4.045 9.325,4.097 9,4.174L9,1L1,1L1,9L4.174,9C4.097,9.325 4.045,9.659 4.019,10Z"/>
+    <path d="M7.729,5.749C8.543,5.273 9.49,5 10.5,5C13.536,5 16,7.464 16,10.5C16,13.536 13.536,16 10.5,16C7.464,16 5,13.536 5,10.5C5,9.49 5.273,8.543 5.749,7.729L6.486,8.466C6.175,9.077 6,9.768 6,10.5C6,12.984 8.016,15 10.5,15C12.984,15 15,12.984 15,10.5C15,8.016 12.984,6 10.5,6C9.768,6 9.077,6.175 8.466,6.486L7.729,5.749Z"/>
+    <g id="cell_down_arrow" transform="matrix(1,0,0,1,-4,-4)">
+        <path d="M13.879,13.167C13.879,13.167 9.118,8.408 7.827,7.117C7.648,6.938 7.361,6.933 7.176,7.105C7.161,7.119 7.146,7.134 7.131,7.148C7.038,7.235 6.984,7.355 6.982,7.482C6.979,7.609 7.029,7.732 7.119,7.822C8.446,9.149 13.172,13.874 13.172,13.874L11.05,15.996L16,15.996L16,11.046L13.879,13.167Z"/>
+    </g>
+</svg>

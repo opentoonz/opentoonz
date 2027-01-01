@@ -150,6 +150,7 @@ set(HEADERS
     ../include/toonz/txsheet.h
     ../include/toonz/txsheetexpr.h
     ../include/toonz/txshlevelcolumn.h
+    ../include/toonz/tshapetween.h
     ../include/toonz/txshleveltypes.h
     ../include/toonz/txshmeshcolumn.h
     ../include/toonz/txshnoteset.h
@@ -275,6 +276,7 @@ set(SOURCES
     txsheetexpr.cpp
     txshlevel.cpp
     txshlevelcolumn.cpp
+    tshapetween.cpp
     txshnoteset.cpp
     txshpalettecolumn.cpp
     txshpalettelevel.cpp

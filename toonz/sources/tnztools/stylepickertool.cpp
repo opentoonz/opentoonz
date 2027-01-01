@@ -29,6 +29,7 @@
 #include "toonz/txshpalettelevel.h"
 #include "toonz/tfxhandle.h"
 #include "toonz/tcolumnfx.h"
+#include "toonz/tshapetween.h"
 
 // TnzCore includes
 #include "drawutil.h"
@@ -270,7 +271,10 @@ int StylePickerTool::pickFromColumn(int columnIndex, const TMouseEvent& e) {
   int frame     = getApplication()->getCurrentFrame()->getFrame();
   TXshCell cell = getApplication()->getCurrentXsheet()->getXsheet()->getCell(
       frame, columnIndex);
-  TImageP image          = cell.getImage(false).getPointer();
+  // A shape tween cell shows a generated image rather than its drawing
+  TImageP image = ShapeTweens::getTweenedImage(
+      getApplication()->getCurrentXsheet()->getXsheet(), frame, columnIndex);
+  if (!image) image = cell.getImage(false).getPointer();
   TXshSimpleLevel* level = cell.getSimpleLevel();
   if ((!TToonzImageP(image) && !TVectorImageP(image)) || !level) return -1;
 

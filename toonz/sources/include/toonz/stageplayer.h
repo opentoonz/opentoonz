@@ -91,6 +91,9 @@ public:
   int m_guidedBackStroke       = -1;
   TXshSimpleLevel *m_sl;  //!< (not owned) The player's simple level
   TFrameId m_fid;         //!< The player's frame in m_sl
+  //! The generated frame shown instead of the drawing, where the cell is in a
+  //! shape tween
+  TImageP m_tweenImage;
   TFrameId
       m_currentFrameId;  // The current frame selected in the level or xsheet
   TXsheet *m_xsh;        //!< (not owned) The player's xsheet

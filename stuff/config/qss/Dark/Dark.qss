@@ -3128,6 +3128,7 @@ XsheetViewer {
   qproperty-MarkerLineColor: rgba(255, 255, 255, 0.2);
   qproperty-SecMarkerLineColor: rgba(255, 255, 255, 0.4);
   qproperty-SelectedMarkerLineColor: rgba(255, 255, 255, 0.5);
+  qproperty-ShapeTweenColor: #b7cb00;
   qproperty-EmptyCellColor: #363636;
   qproperty-NotEmptyColumnColor: #3d3d3d;
   qproperty-SelectedEmptyCellColor: rgba(131, 131, 131, 0.5);

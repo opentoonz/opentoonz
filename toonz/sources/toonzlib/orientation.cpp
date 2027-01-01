@@ -95,8 +95,12 @@ public:
 
 class LeftToRightOrientation : public Orientation {
   const int CELL_WIDTH           = 50;
-  const int CELL_HEIGHT          = 24;
+  const int CELL_HEIGHT          = 26;
   const int CELL_DRAG_HEIGHT     = 7;
+  // below the drag handle: transform keyframes, then drawings and shape tweens
+  const int KEY_ROW_HEIGHT       = 7;
+  const int DRAWING_ROW_Y        = CELL_DRAG_HEIGHT + KEY_ROW_HEIGHT;
+  const int DRAWING_ROW_HEIGHT   = CELL_HEIGHT - DRAWING_ROW_Y;
   const int EXTENDER_WIDTH       = 8;
   const int EXTENDER_HEIGHT      = 14;
   const int SOUND_PREVIEW_HEIGHT = 6;
@@ -962,13 +966,6 @@ TopToBottomOrientation::TopToBottomOrientation() {
   corner.lineTo(QPointF(0, CELL_HEIGHT));
   addPath(PredefinedPath::DRAG_HANDLE_CORNER, corner);
 
-  QPainterPath diamond(QPointF(0, -4));
-  diamond.lineTo(4, 0);
-  diamond.lineTo(0, 4);
-  diamond.lineTo(-4, 0);
-  diamond.lineTo(0, -4);
-  addPath(PredefinedPath::FRAME_MARKER_DIAMOND, diamond);
-
   QPainterPath fromTriangle(QPointF(0, EASE_TRIANGLE_SIZE / 2));
   fromTriangle.lineTo(QPointF(EASE_TRIANGLE_SIZE, -EASE_TRIANGLE_SIZE / 2));
   fromTriangle.lineTo(QPointF(-EASE_TRIANGLE_SIZE, -EASE_TRIANGLE_SIZE / 2));
@@ -1134,12 +1131,12 @@ LeftToRightOrientation::LeftToRightOrientation() {
   addRect(PredefinedRect::CAMERA_CELL, cellRect);
   addRect(PredefinedRect::DRAG_HANDLE_CORNER,
           QRect(0, 0, CELL_WIDTH, CELL_DRAG_HEIGHT));
-  QRect keyRect((CELL_WIDTH - KEY_ICON_WIDTH) / 2,
-                CELL_HEIGHT - KEY_ICON_HEIGHT - 2, KEY_ICON_WIDTH,
-                KEY_ICON_HEIGHT);
+  // 1px lower than the row, to keep the keys clear of the drag handle
+  QRect keyRect((CELL_WIDTH - KEY_ICON_WIDTH) / 2, CELL_DRAG_HEIGHT + 1,
+                KEY_ICON_WIDTH, KEY_ROW_HEIGHT);
   addRect(PredefinedRect::KEY_ICON, keyRect);
   addRect(PredefinedRect::CAMERA_KEY_ICON, keyRect);
-  QRect nameRect = cellRect.adjusted(4, 4, -6, 0);
+  QRect nameRect(4, DRAWING_ROW_Y, CELL_WIDTH - 10, DRAWING_ROW_HEIGHT);
   addRect(PredefinedRect::CELL_NAME, nameRect);
   addRect(PredefinedRect::CELL_NAME_WITH_KEYFRAME, nameRect);
   addRect(PredefinedRect::END_EXTENDER,
@@ -1149,9 +1146,9 @@ LeftToRightOrientation::LeftToRightOrientation() {
                 EXTENDER_HEIGHT));
   addRect(PredefinedRect::KEYFRAME_AREA, keyRect);
   addRect(PredefinedRect::DRAG_AREA, QRect(0, 0, CELL_WIDTH, CELL_DRAG_HEIGHT));
-  int markSize = CELL_HEIGHT / 2;  // 50% size (12px)
+  int markSize = DRAWING_ROW_HEIGHT - 2;
   addRect(PredefinedRect::CELL_MARK_AREA,
-          QRect(1, CELL_DRAG_HEIGHT + 1, markSize, markSize));
+          QRect(1, DRAWING_ROW_Y + 1, markSize, markSize));
   QRect soundRect(0, CELL_DRAG_HEIGHT, CELL_WIDTH,
                   CELL_HEIGHT - CELL_DRAG_HEIGHT - SOUND_PREVIEW_HEIGHT);
   addRect(PredefinedRect::SOUND_TRACK, soundRect);
@@ -1163,11 +1160,14 @@ LeftToRightOrientation::LeftToRightOrientation() {
   addRect(PredefinedRect::END_SOUND_EDIT,
           QRect(CELL_WIDTH - 2, CELL_DRAG_HEIGHT, 2,
                 CELL_HEIGHT - CELL_DRAG_HEIGHT));
-  addRect(PredefinedRect::LOOP_ICON, QRect(0, keyRect.top(), 10, 11));
+  // taller than the keyframe row, centred on it
+  addRect(PredefinedRect::LOOP_ICON,
+          QRect(0, keyRect.center().y() - 5, 10, 12));
   addRect(PredefinedRect::CAMERA_LOOP_ICON, rect(PredefinedRect::LOOP_ICON));
-  QRect frameMarker((CELL_WIDTH - FRAME_MARKER_SIZE) / 2 - 1,
-                    CELL_HEIGHT - FRAME_MARKER_SIZE - 7, FRAME_MARKER_SIZE,
-                    FRAME_MARKER_SIZE);
+  QRect frameMarker(
+      (CELL_WIDTH - FRAME_MARKER_SIZE) / 2 - 1,
+      DRAWING_ROW_Y + (DRAWING_ROW_HEIGHT - FRAME_MARKER_SIZE) / 2,
+      FRAME_MARKER_SIZE, FRAME_MARKER_SIZE);
   addRect(PredefinedRect::FRAME_MARKER_AREA, frameMarker);
   addRect(PredefinedRect::CAMERA_FRAME_MARKER_AREA,
           rect(PredefinedRect::FRAME_MARKER_AREA));
@@ -1402,13 +1402,6 @@ LeftToRightOrientation::LeftToRightOrientation() {
   corner.lineTo(QPointF(CELL_WIDTH - CELL_DRAG_HEIGHT, CELL_DRAG_HEIGHT));
   corner.lineTo(QPointF(CELL_WIDTH, 0));
   addPath(PredefinedPath::DRAG_HANDLE_CORNER, corner);
-
-  QPainterPath diamond(QPointF(0, -4));
-  diamond.lineTo(4, 0);
-  diamond.lineTo(0, 4);
-  diamond.lineTo(-4, 0);
-  diamond.lineTo(0, -4);
-  addPath(PredefinedPath::FRAME_MARKER_DIAMOND, diamond);
 
   QPainterPath fromTriangle(QPointF(EASE_TRIANGLE_SIZE / 2, 0));
   fromTriangle.lineTo(QPointF(-EASE_TRIANGLE_SIZE / 2, EASE_TRIANGLE_SIZE));
