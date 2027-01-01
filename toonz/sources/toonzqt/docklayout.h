@@ -247,7 +247,7 @@ public:
 protected:
   // Private attributes for dragging purposes
   bool m_floating;  // Whether this window is floating or docked
-  bool m_wasFloating;
+  bool m_wasFloating{};
   bool m_dragging;   // Whether this window is being dragged
   bool m_undocking;  // Still docked, but after a mouse button press on a title
                      // bar.
