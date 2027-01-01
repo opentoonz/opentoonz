@@ -454,14 +454,14 @@ public:
     return action != 0 && action->isChecked();
   }
   void updateShiftTraceStatus() {
-    OnionSkinMask::ShiftTraceStatus status = OnionSkinMask::DISABLED;
+    OnionSkinMask::ShiftTraceStatus status = OnionSkinMask::ShiftTraceStatus::DISABLED;
     if (isChecked(MI_ShiftTrace)) {
       if (isChecked(MI_EditShift))
-        status = OnionSkinMask::EDITING_GHOST;
+        status = OnionSkinMask::ShiftTraceStatus::EDITING_GHOST;
       else if (isChecked(MI_NoShift))
-        status = OnionSkinMask::ENABLED_WITHOUT_GHOST_MOVEMENTS;
+        status = OnionSkinMask::ShiftTraceStatus::ENABLED_WITHOUT_GHOST_MOVEMENTS;
       else
-        status = OnionSkinMask::ENABLED;
+        status = OnionSkinMask::ShiftTraceStatus::ENABLED;
     }
     OnionSkinMask osm =
         TApp::instance()->getCurrentOnionSkin()->getOnionSkinMask();

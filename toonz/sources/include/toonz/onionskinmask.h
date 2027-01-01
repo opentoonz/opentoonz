@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #ifndef ONION_SKIN_MASK_INCLUDED
 #define ONION_SKIN_MASK_INCLUDED
 
@@ -38,7 +39,7 @@ class TXshSimpleLevel;
 
 class DVAPI OnionSkinMask {
 public:
-  enum ShiftTraceStatus {
+  enum class ShiftTraceStatus : std::uint8_t {
     DISABLED,
     EDITING_GHOST,
     ENABLED,
@@ -115,8 +116,8 @@ since underlying onion-skinned drawings must be visible.
   void setShowShiftOrigin(bool showShiftOrigin) {
     m_showShiftOrigin = showShiftOrigin;
   }
-  bool isShiftTraceEnabled() const { return m_shiftTraceStatus != DISABLED; }
-  bool isEditingShift() const { return m_shiftTraceStatus == EDITING_GHOST; }
+  bool isShiftTraceEnabled() const { return m_shiftTraceStatus != ShiftTraceStatus::DISABLED; }
+  bool isEditingShift() const { return m_shiftTraceStatus == ShiftTraceStatus::EDITING_GHOST; }
 
   const TAffine getShiftTraceGhostAff(int index) const {
     return m_ghostAff[index];
@@ -157,7 +158,7 @@ private:
   bool m_enabled;           //!< Whether onion skin is enabled
   bool m_wholeScene;        //!< Whether the OS works on the entire scene
 
-  ShiftTraceStatus m_shiftTraceStatus;
+  ShiftTraceStatus m_shiftTraceStatus{OnionSkinMask::ShiftTraceStatus::DISABLED};
   bool m_showShiftOrigin{};
   TAffine m_ghostAff[2];
   TPointD m_ghostCenter[2];
