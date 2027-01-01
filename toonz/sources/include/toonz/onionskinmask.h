@@ -158,7 +158,7 @@ private:
   bool m_wholeScene;        //!< Whether the OS works on the entire scene
 
   ShiftTraceStatus m_shiftTraceStatus;
-  bool m_showShiftOrigin;
+  bool m_showShiftOrigin{};
   TAffine m_ghostAff[2];
   TPointD m_ghostCenter[2];
   int m_ghostFrame[2];         // relative frame position of the ghosts
