@@ -117,7 +117,7 @@ private:
   TTexturesStorage();
   ~TTexturesStorage();
 
-  void onDisplayListDestroyed(int dlSpaceId) override;
+  void onDisplayListDestroyed(size_t dlSpaceId) override;
 };
 
 #endif  // DRAWABLEMESHIMAGE_H
