@@ -531,8 +531,8 @@ void TPanelTitleBarButton::paintEvent(QPaintEvent *event) {
   // Try cache first
   QPixmap finalPm = getFromPixmapCache(cacheKey);
   if (finalPm.isNull()) {
-    QPixmap pm = SvgIconEngine(m_standardPixmapName, false, dpr, iconSz)
-                     .pixmap(iconSz, mode, state);
+    QPixmap pm = SvgIconEngine(m_standardPixmapName)
+                     .scaledPixmap(iconSz * dpr, dpr, mode, state);
 
     if (!pm.isNull()) {
       QColor bgColor = getOffColor();
@@ -878,9 +878,8 @@ void TPanelTitleBar::paintEvent(QPaintEvent *) {
     }
 
     // Load icon at logical size
-    QPixmap pm =
-        SvgIconEngine(QStringLiteral("closewindow"), false, dpr, iconSz)
-            .pixmap(iconSz, mode, QIcon::Off);
+    QPixmap pm = SvgIconEngine(QStringLiteral("closewindow"))
+                     .scaledPixmap(iconSz * dpr, dpr, mode, QIcon::Off);
     if (pm.isNull()) return;
 
     pm.setDevicePixelRatio(dpr);
