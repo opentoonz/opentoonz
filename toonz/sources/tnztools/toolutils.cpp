@@ -125,6 +125,21 @@ void ToolUtils::updateSaveBox(const TXshSimpleLevelP &sl, const TFrameId &fid,
 
 //------------------------------------------------------------
 
+void ToolUtils::getAboveStyleIdSet(int styleId, const TPaletteP &palette,
+                                   QSet<int> &aboveStyles) {
+  if (!palette) return;
+  for (int p = 0; p < palette->getPageCount(); p++) {
+    TPalette::Page *page = palette->getPage(p);
+    for (int s = 0; s < page->getStyleCount(); s++) {
+      int tmpId = page->getStyleId(s);
+      if (tmpId == styleId) return;
+      if (tmpId != 0) aboveStyles.insert(tmpId);
+    }
+  }
+}
+
+//-----------------------------------------------------------------------------
+
 void ToolUtils::updateSaveBox() {
   TTool::Application *application = TTool::getApplication();
   if (!application) return;
@@ -1221,10 +1236,10 @@ int ToolUtils::UndoPencil::getSize() const {
 
 ToolUtils::UndoRasterPencil::UndoRasterPencil(
     TXshSimpleLevel *level, const TFrameId &frameId, TStroke *stroke,
-    bool selective, bool filled, bool doAntialias, bool createdFrame,
+    DrawOrder drawOrder, bool filled, bool doAntialias, bool createdFrame,
     bool createdLevel, std::string primitiveName)
     : TRasterUndo(0, level, frameId, createdFrame, createdLevel, 0)
-    , m_selective(selective)
+    , m_drawOrder(drawOrder)
     , m_filled(filled)
     , m_doAntialias(doAntialias)
     , m_primitiveName(primitiveName) {
@@ -1248,9 +1263,14 @@ void ToolUtils::UndoRasterPencil::redo() const {
   TToonzImageP image = getImage();
   if (!image) return;
 
+  QSet<int> aboveStyleIds;
+  if (m_drawOrder == PaletteOrder)
+    getAboveStyleIdSet(m_stroke->getStyle(), image->getPalette(),
+                       aboveStyleIds);
   ToonzImageUtils::addInkStroke(image, m_stroke, m_stroke->getStyle(),
-                                m_selective, m_filled, TConsts::infiniteRectD,
-                                m_doAntialias);
+                                m_drawOrder != OverAll, m_filled,
+                                TConsts::infiniteRectD, m_doAntialias,
+                                m_drawOrder == PaletteOrder, aboveStyleIds);
   ToolUtils::updateSaveBox();
   TTool::getApplication()->getCurrentXsheet()->notifyXsheetChanged();
   notifyImageChanged();

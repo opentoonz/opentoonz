@@ -356,24 +356,6 @@ static void findMaxCurvPoints(TStroke *stroke, const float &angoloLim,
   }
 }
 
-namespace {
-
-enum DrawOrder { OverAll = 0, UnderAll, PaletteOrder };
-
-void getAboveStyleIdSet(int styleId, TPaletteP palette,
-                        QSet<int> &aboveStyles) {
-  if (!palette) return;
-  for (int p = 0; p < palette->getPageCount(); p++) {
-    TPalette::Page *page = palette->getPage(p);
-    for (int s = 0; s < page->getStyleCount(); s++) {
-      int tmpId = page->getStyleId(s);
-      if (tmpId == styleId) return;
-      if (tmpId != 0) aboveStyles.insert(tmpId);
-    }
-  }
-}
-}  // namespace
-
 // Close with one logical seam, not an extra connector with two attachments.
 // OT stores the seam twice internally; its Control Point Editor presents and
 // edits those coincident endpoints as one point when the stroke is a self-loop.

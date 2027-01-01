@@ -1568,7 +1568,8 @@ void GeometricToolOptionsBox::filterControls() {
        it != m_labels.end(); it++) {
     bool isMyPaintOnly = (it.key().substr(0, 8) == "Modifier");
     bool isNormalOnly  = (it.key() == "Size:" || it.key() == "Hardness:" ||
-                         it.key() == "Opacity:" || it.key() == "Pencil Mode");
+                         it.key() == "Opacity:" || it.key() == "Pencil Mode" ||
+                         it.key() == "Draw Order:");
     if (isMyPaintOnly || isNormalOnly)
       it.value()->setVisible(showModifiers == isMyPaintOnly);
   }
@@ -1577,7 +1578,8 @@ void GeometricToolOptionsBox::filterControls() {
        it != m_controls.end(); it++) {
     bool isMyPaintOnly = (it.key().substr(0, 8) == "Modifier");
     bool isNormalOnly  = (it.key() == "Size:" || it.key() == "Hardness:" ||
-                         it.key() == "Opacity:" || it.key() == "Pencil Mode");
+                         it.key() == "Opacity:" || it.key() == "Pencil Mode" ||
+                         it.key() == "Draw Order:");
     if (isMyPaintOnly || isNormalOnly) {
       if (QWidget *widget = dynamic_cast<QWidget *>(it.value()))
         widget->setVisible(showModifiers == isMyPaintOnly);

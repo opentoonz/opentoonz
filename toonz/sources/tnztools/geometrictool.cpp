@@ -58,7 +58,8 @@ TEnv::DoubleVar GeometricSize("InknpaintGeometricSize", 1);
 TEnv::DoubleVar GeometricRasterSize("InknpaintGeometricRasterSize", 1);
 TEnv::StringVar GeometricType("InknpaintGeometricType", "Rectangle");
 TEnv::IntVar GeometricEdgeCount("InknpaintGeometricEdgeCount", 3);
-TEnv::IntVar GeometricSelective("InknpaintGeometricSelective", 0);
+// Stored values 0 and 1 correspond to Over All and Under All.
+TEnv::IntVar GeometricDrawOrder("InknpaintGeometricSelective", 0);
 TEnv::IntVar GeometricRotate("InknpaintGeometricRotate", 0);
 TEnv::IntVar GeometricGroupIt("InknpaintGeometricGroupIt", 0);
 TEnv::IntVar GeometricAutofill("InknpaintGeometricAutofill", 0);
@@ -257,7 +258,7 @@ static TRect drawBluredBrush(const TRasterImageP &ri, TStroke *stroke,
 //-----------------------------------------------------------------------------
 
 static TRect drawBluredBrush(const TToonzImageP &ti, TStroke *stroke, int thick,
-                             double hardness, bool selective) {
+                             double hardness, DrawOrder drawOrder) {
   TStroke *s       = new TStroke(*stroke);
   TPointD riCenter = ti->getRaster()->getCenterD();
   s->transform(TTranslation(riCenter));
@@ -273,6 +274,11 @@ static TRect drawBluredBrush(const TToonzImageP &ti, TStroke *stroke, int thick,
   workRas->clear();
   QRadialGradient brushPad = ToolUtils::getBrushPad(thick, hardness);
   BluredBrush brush(workRas, thick, brushPad, false);
+  if (drawOrder == PaletteOrder) {
+    QSet<int> aboveStyleIds;
+    getAboveStyleIdSet(styleId, ti->getPalette(), aboveStyleIds);
+    brush.setAboveStyleIds(aboveStyleIds);
+  }
 
   int i, chunkCount = s->getChunkCount();
   for (i = 0; i < chunkCount; i++) {
@@ -289,7 +295,7 @@ static TRect drawBluredBrush(const TToonzImageP &ti, TStroke *stroke, int thick,
     TRect chunkBox = brush.getBoundFromPoints(points);
     brush.addArc(points[0], points[1], points[2], 1, 1);
     brush.updateDrawing(ti->getRaster(), backupRas, chunkBox, styleId,
-                        selective, false);
+                        drawOrder, false);
   }
 
   delete s;
@@ -436,26 +442,17 @@ public:
 class CMBluredPrimitiveUndo final : public UndoRasterPencil {
   int m_thickness;
   double m_hardness;
-  bool m_selective;
 
 public:
   CMBluredPrimitiveUndo(TXshSimpleLevel *level, const TFrameId &frameId,
                         TStroke *stroke, int thickness, double hardness,
-                        bool selective, bool doAntialias, bool createdFrame,
-                        bool createdLevel, std::string primitiveName)
-      : UndoRasterPencil(level, frameId, stroke, selective, false, doAntialias,
+                        DrawOrder drawOrder, bool doAntialias,
+                        bool createdFrame, bool createdLevel,
+                        std::string primitiveName)
+      : UndoRasterPencil(level, frameId, stroke, drawOrder, false, doAntialias,
                          createdFrame, createdLevel, primitiveName)
       , m_thickness(thickness)
-      , m_hardness(hardness)
-      , m_selective(selective) {
-    TRasterCM32P raster = getImage()->getRaster();
-    TDimension d        = raster->getSize();
-    m_tiles             = new TTileSetCM32(d);
-    TRect rect          = convert(stroke->getBBox()) +
-                 TPoint((int)(d.lx * 0.5), (int)(d.ly * 0.5));
-    m_tiles->add(raster, rect.enlarge(2));
-    m_stroke = new TStroke(*stroke);
-  }
+      , m_hardness(hardness) {}
 
   ~CMBluredPrimitiveUndo() {}
 
@@ -463,7 +460,8 @@ public:
     insertLevelAndFrameIfNeeded();
     TToonzImageP ti = getImage();
     if (!ti) return;
-    drawBluredBrush(ti, m_stroke, m_thickness, m_hardness, m_selective);
+    drawBluredBrush(ti, m_stroke, m_thickness, m_hardness, m_drawOrder);
+    ToolUtils::updateSaveBox(m_level, m_frameId);
     TTool::getApplication()->getCurrentXsheet()->notifyXsheetChanged();
     notifyImageChanged();
   }
@@ -487,7 +485,7 @@ PrimitiveParam::PrimitiveParam(int targetType)
     , m_autogroup("Auto Group", false)
     , m_autofill("Auto Fill", false)
     , m_smooth("Smooth", false)
-    , m_emptyOnly("Empty Only", false)
+    , m_drawOrder("Draw Order:")
     , m_pencil("Pencil Mode", false)
     , m_capStyle("Cap")
     , m_joinStyle("Join")
@@ -523,11 +521,16 @@ PrimitiveParam::PrimitiveParam(int targetType)
     m_snapSensitivity.setId("SnapSensitivity");
   }
   if (targetType & TTool::ToonzImage) {
-    m_prop[0].bind(m_emptyOnly);
+    m_prop[0].bind(m_drawOrder);
     m_prop[0].bind(m_pencil);
     m_pencil.setId("PencilMode");
   }
   m_prop[0].bind(m_smooth);
+
+  m_drawOrder.addValue(L"Over All");
+  m_drawOrder.addValue(L"Under All");
+  m_drawOrder.addValue(L"Palette Order");
+  m_drawOrder.setId("DrawOrder");
 
   m_capStyle.addValue(BUTT_WSTR, QString::fromStdWString(BUTT_WSTR));
   m_capStyle.addValue(ROUNDC_WSTR, QString::fromStdWString(ROUNDC_WSTR));
@@ -546,7 +549,6 @@ PrimitiveParam::PrimitiveParam(int targetType)
   m_prop[1].bind(m_joinStyle);
   m_prop[1].bind(m_miterJoinLimit);
 
-  m_emptyOnly.setId("EmptyOnly");
   m_rotate.setId("Rotate");
   m_autogroup.setId("AutoGroup");
   m_autofill.setId("Autofill");
@@ -575,7 +577,10 @@ void PrimitiveParam::updateTranslation() {
   m_autogroup.setQStringName(tr("Auto Group"));
   m_autofill.setQStringName(tr("Auto Fill"));
   m_smooth.setQStringName(tr("Smooth"));
-  m_emptyOnly.setQStringName(tr("Empty Only"));
+  m_drawOrder.setQStringName(tr("Draw Order:"));
+  m_drawOrder.setItemUIName(L"Over All", tr("Over All"));
+  m_drawOrder.setItemUIName(L"Under All", tr("Under All"));
+  m_drawOrder.setItemUIName(L"Palette Order", tr("Palette Order"));
   m_pencil.setQStringName(tr("Pencil Mode"));
   m_modifierSize.setQStringName(tr("Size"));
   m_modifierOpacity.setQStringName(tr("Opacity"));
@@ -1280,7 +1285,12 @@ void GeometricTool::onActivate() {
     m_param.m_rasterToolSize.setValue(GeometricRasterSize);
     m_param.m_opacity.setValue(GeometricOpacity);
     m_param.m_hardness.setValue(GeometricBrushHardness);
-    m_param.m_emptyOnly.setValue(GeometricSelective ? 1 : 0);
+    if (m_targetType & TTool::ToonzImage) {
+      const int order = GeometricDrawOrder;
+      m_param.m_drawOrder.setIndex(
+          order >= 0 && order < m_param.m_drawOrder.getCount() ? order
+                                                               : OverAll);
+    }
     m_param.m_rotate.setValue(GeometricRotate ? 1 : 0);
     m_param.m_autogroup.setValue(GeometricGroupIt ? 1 : 0);
     m_param.m_smooth.setValue(GeometricSmooth ? 1 : 0);
@@ -1410,8 +1420,8 @@ bool GeometricTool::onPropertyChanged(std::string propertyName) {
     GeometricGroupIt = m_param.m_autofill.getValue();
   } else if (propertyName == m_param.m_smooth.getName()) {
     GeometricSmooth = m_param.m_smooth.getValue();
-  } else if (propertyName == m_param.m_emptyOnly.getName())
-    GeometricSelective = m_param.m_emptyOnly.getValue();
+  } else if (propertyName == m_param.m_drawOrder.getName())
+    GeometricDrawOrder = m_param.m_drawOrder.getIndex();
   else if (propertyName == m_param.m_pencil.getName())
     GeometricPencil = m_param.m_pencil.getValue();
   else if (propertyName == m_param.m_hardness.getName())
@@ -1679,8 +1689,8 @@ void GeometricTool::addStroke() {
   TFrameId id = getCurrentFid();
   /*-- ToonzImage case --*/
   if (ti) {
-    int styleId    = TTool::getApplication()->getCurrentLevelStyleIndex();
-    bool selective = m_param.m_emptyOnly.getValue();
+    int styleId         = TTool::getApplication()->getCurrentLevelStyleIndex();
+    DrawOrder drawOrder = (DrawOrder)m_param.m_drawOrder.getIndex();
 
     bool filled = false;
 
@@ -1693,17 +1703,21 @@ void GeometricTool::addStroke() {
       TRect savebox;
       if (hardness == 1 || m_param.m_pencil.getValue()) {
         TUndoManager::manager()->add(new UndoRasterPencil(
-            sl, id, stroke, selective, filled, !m_param.m_pencil.getValue(),
+            sl, id, stroke, drawOrder, filled, !m_param.m_pencil.getValue(),
             m_isFrameCreated, m_isLevelCreated, m_primitive->getName()));
-        savebox = ToonzImageUtils::addInkStroke(ti, stroke, styleId, selective,
-                                                filled, TConsts::infiniteRectD,
-                                                !m_param.m_pencil.getValue());
+        QSet<int> aboveStyleIds;
+        if (drawOrder == PaletteOrder)
+          getAboveStyleIdSet(styleId, ti->getPalette(), aboveStyleIds);
+        savebox = ToonzImageUtils::addInkStroke(
+            ti, stroke, styleId, drawOrder != OverAll, filled,
+            TConsts::infiniteRectD, !m_param.m_pencil.getValue(),
+            drawOrder == PaletteOrder, aboveStyleIds);
       } else {
         int thickness = m_param.m_rasterToolSize.getValue();
         TUndoManager::manager()->add(new CMBluredPrimitiveUndo(
-            sl, id, stroke, thickness, hardness, selective, false,
+            sl, id, stroke, thickness, hardness, drawOrder, false,
             m_isFrameCreated, m_isLevelCreated, m_primitive->getName()));
-        savebox = drawBluredBrush(ti, stroke, thickness, hardness, selective);
+        savebox = drawBluredBrush(ti, stroke, thickness, hardness, drawOrder);
       }
     }
     ToolUtils::updateSaveBox();
