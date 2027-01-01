@@ -1567,6 +1567,27 @@ void ToonzScene::updateSoundColumnFrameRate() {
 
 //-----------------------------------------------------------------------------
 
+TFilePath ToonzScene::applySceneName(const TFilePath &fp) const {
+  if (!fp.getWideName().empty()) return fp;
+
+  // pct is a "level" format (has quicktime settings) but consists of multiple
+  // frames
+  std::string type = fp.getType();
+  bool isSequence =
+      TFileType::getInfoFromExtension(type) == TFileType::RASTER_IMAGE ||
+      type == "pct" || type == "pic" || type == "pict";
+
+  if (!isSequence) return fp.withName(getSceneName());
+
+  // The empty frame must be there before the name is set. It is set again
+  // afterwards because "#" (no separator) can't follow a name ending in a digit
+  return fp.withFrame(TFrameId::EMPTY_FRAME)
+      .withName(getSceneName())
+      .withFrame(TFrameId::EMPTY_FRAME);
+}
+
+//-----------------------------------------------------------------------------
+
 TFilePath ToonzScene::getIconPath(const TFilePath &scenePath) {
   return scenePath.getParentDir() + "sceneIcons" +
          (scenePath.getWideName() + L" .png");

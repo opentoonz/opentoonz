@@ -68,6 +68,11 @@ public:
     return m_scenePath.getWideName();
   }
 
+  /*! Returns \b fp named after the scene if it has no name yet. Paths of image
+      sequences are returned as level paths ("shot_1..tif"), so that a number at
+      the end of the scene name is not mistaken for a frame number.           */
+  TFilePath applySceneName(const TFilePath &fp) const;
+
   /*! \details    An untitled scene generates unique temporary paths hosting
             any newly created scene content. Said content is then moved
             once a proper path is specified by the user.                      */

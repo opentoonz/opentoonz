@@ -362,10 +362,8 @@ void BatchesController::addComposerTask(const TFilePath &_taskFilePath) {
   int threadsIndex     = out.getThreadIndex();
   int maxTileSizeIndex = out.getMaxTileSizeIndex();
 
-  TFilePath outputPath =
-      scene.decodeFilePath(sprop->getOutputProperties()->getPath());
-  if (outputPath.getWideName() == L"")
-    outputPath = outputPath.withName(scene.getScenePath().getName());
+  TFilePath outputPath = scene.applySceneName(
+      scene.decodeFilePath(sprop->getOutputProperties()->getPath()));
   int taskChunkSize;
   if (isMovieType(outputPath.getType()))
     taskChunkSize = sceneFrameCount;

@@ -295,8 +295,7 @@ sprop->getOutputProperties()->setRenderSettings(rso);*/
 
   /*-- If the filename is not specified, use the scene name as the output
    * filename --*/
-  if (fp.getWideName() == L"")
-    fp = fp.withName(scene->getScenePath().getName());
+  fp = scene->applySceneName(fp);
   /*-- For raster images, add frame numbers to the filename --*/
   if (TFileType::getInfo(fp) == TFileType::RASTER_IMAGE ||
       fp.getType() == "pct" || fp.getType() == "pic" ||

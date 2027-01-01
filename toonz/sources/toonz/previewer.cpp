@@ -1188,20 +1188,10 @@ void Previewer::saveRenderedFrames() {
 
   savePopup->setPreview(this);
 
-  TFilePath outpath = TApp::instance()
-                          ->getCurrentScene()
-                          ->getScene()
-                          ->getProperties()
-                          ->getOutputProperties()
-                          ->getPath();
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  TFilePath outpath = scene->getProperties()->getOutputProperties()->getPath();
   savePopup->setFolder(outpath.getParentDir());
-  TFilePath name = outpath.withoutParentDir();
-
-  savePopup->setFilename(
-      name.getName().empty()
-          ? name.withName(
-                TApp::instance()->getCurrentScene()->getScene()->getSceneName())
-          : name);
+  savePopup->setFilename(scene->applySceneName(outpath.withoutParentDir()));
 
   savePopup->show();
   savePopup->raise();
