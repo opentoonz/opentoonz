@@ -99,6 +99,7 @@ set(HEADERS ${MOC_HEADERS}
     ../include/tvectorgl.h
     ../include/tvectorbrushstyle.h
     ../include/tvectorrenderdata.h
+    ../include/taliasedoutlines.h
     ../include/trop.h
     ../include/trop_borders.h
     ../include/tropcm.h
@@ -202,6 +203,7 @@ set(SOURCES
     ../common/trop/brush.cpp
     ../common/trop/quickput.cpp
     ../common/trop/runsmap.cpp
+    ../common/trop/taliasedoutlines.cpp
     ../common/trop/tantialias.cpp
     ../common/trop/tblur.cpp
     ../common/trop/tcheckboard.cpp

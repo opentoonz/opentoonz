@@ -6,6 +6,9 @@
 #include "selectiontool.h"
 #include "setsaveboxtool.h"
 #include "tools/rasterselection.h"
+#include "taliasedoutlines.h"
+
+#include <memory>
 
 // forward declaration
 class RasterSelectionTool;
@@ -19,6 +22,8 @@ class RasterFreeDeformer final : public FreeDeformer {
   TRasterP m_ras;
   TRasterP m_newRas;
   bool m_noAntialiasing;
+  bool m_preventJaggies;
+  std::unique_ptr<TAliasedOutlines> m_outlines;  //!< Of m_ras
 
 public:
   RasterFreeDeformer(TRasterP ras);
@@ -32,6 +37,7 @@ public:
   TRasterP getImage() const { return m_newRas; }
   void deformImage() override;
   void setNoAntialiasing(bool value) { m_noAntialiasing = value; }
+  void setPreventJaggies(bool value) { m_preventJaggies = value; }
 };
 
 //=============================================================================
@@ -194,6 +200,7 @@ class RasterSelectionTool final : public SelectionTool {
   TBoolProperty m_modifySavebox;
   SetSaveboxTool *m_setSaveboxTool;
   TBoolProperty m_noAntialiasing;
+  TBoolProperty m_preventJaggies;
 
   //! Used to deform bbox strokes.
   VectorFreeDeformer *m_selectionFreeDeformer;
@@ -244,6 +251,10 @@ public:
   }
   bool onPropertyChanged(std::string propertyName) override;
   bool getNoAntialiasingValue() { return m_noAntialiasing.getValue(); }
+  //! Jaggies are only prevented when edges are kept without antialiasing.
+  bool getPreventJaggiesValue() {
+    return m_noAntialiasing.getValue() && m_preventJaggies.getValue();
+  }
 
   bool isSelectionEditable() override { return m_rasterSelection.isEditable(); }
 

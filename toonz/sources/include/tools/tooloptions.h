@@ -371,6 +371,7 @@ class SelectionToolOptionsBox final : public ToolOptionsBox,
   TTool *m_tool;
 
   ToolOptionCheckbox *m_setSaveboxCheckbox;
+  QWidget *m_preventJaggiesCheckbox;
   bool m_isVectorSelction;
   QLabel *m_scaleXLabel;
   SelectionScaleField *m_scaleXField;

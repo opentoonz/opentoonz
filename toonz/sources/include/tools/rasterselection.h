@@ -18,6 +18,8 @@
 // TnzQt includes
 #include "toonzqt/selection.h"
 
+#include <memory>
+
 #undef DVAPI
 #undef DVVAR
 #ifdef TNZTOOLS_EXPORTS
@@ -32,6 +34,7 @@
 class TTileSetCM32;
 class StrokesData;
 class RasterImageData;
+class TAliasedOutlines;
 
 //=============================================================================
 // RasterSelection
@@ -54,6 +57,8 @@ class DVAPI RasterSelection final : public TSelection {
   int m_transformationCount;
   bool m_isPastedSelection;
   bool m_noAntialiasing;
+  bool m_preventJaggies;
+  std::shared_ptr<TAliasedOutlines> m_outlines;  //!< Of m_floatingSelection
 
   bool m_createdFrame;
   bool m_createdLevel;
@@ -102,6 +107,12 @@ public:
   }
 
   void setNoAntialiasing(bool value) { m_noAntialiasing = value; }
+  void setPreventJaggies(bool value) { m_preventJaggies = value; }
+
+  //! Returns the transformed floating image, on the pixel grid of the current
+  //! image, and the position of its lower left pixel. Returns an empty pointer
+  //! if jaggies aren't prevented, or if the image can't be redrawn.
+  TRasterP getFloatingWithoutJaggies(TPoint &pos);
 
   bool isPastedSelection() const { return m_isPastedSelection; }
 

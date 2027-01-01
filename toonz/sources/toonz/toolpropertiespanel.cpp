@@ -6111,6 +6111,19 @@ void ToolPropertiesPanel::updateEraserOptionStates() {
     setPropertyWidgetTreeEnabled(hardnessW, !modeIsAreas && !pencilOn);
 }
 
+//-----------------------------------------------------------------------------
+
+void ToolPropertiesPanel::updateSelectionOptionStates() {
+  RasterSelectionTool *tool =
+      dynamic_cast<RasterSelectionTool *>(getCurrentTool());
+  if (!tool) return;
+
+  if (QWidget *preventJaggiesW =
+          findPropertyWidget(m_propertiesContainer, "Prevent Jaggies"))
+    setPropertyWidgetTreeEnabled(preventJaggiesW,
+                                 tool->getNoAntialiasingValue());
+}
+
 //=============================================================================
 // Fill Properties Creation
 //
@@ -6237,7 +6250,7 @@ void ToolPropertiesPanel::createGeometricProperties() {
 //   All variants: Type (Rect / Freehand / Polyline)
 //   Vector:  + Mode | Include Intersection | Preserve Thickness |
 //              Cap | Join | Miter (group outlineProps)
-//   Raster:  + No Antialiasing
+//   Raster:  + No Antialiasing | Prevent Jaggies
 //   Toonz Raster: + Modify Savebox
 //=============================================================================
 
@@ -6272,8 +6285,10 @@ void ToolPropertiesPanel::createSelectionProperties() {
   createBoolProperty(tr("Include Intersection"), "Include Intersection");
   createBoolProperty(tr("Preserve Thickness"), "Preserve Thickness");
 
-  // ── 5. No Antialiasing (raster only) ────────────────────────────────────
+  // ── 5. No Antialiasing, Prevent Jaggies (raster only) ───────────────────
   createBoolProperty(tr("No Antialiasing"), "No Antialiasing");
+  createBoolProperty(tr("Prevent Jaggies"), "Prevent Jaggies");
+  updateSelectionOptionStates();
 
   // ── Transform — single 5-column grid (mockup: aligned fields)
   {
@@ -6644,6 +6659,7 @@ void ToolPropertiesPanel::updatePropertyValues() {
   // Update Selection tool live transform fields (updateStatus reads
   // DeformValues)
   if (m_currentToolType == "selection") {
+    updateSelectionOptionStates();
     if (m_selScaleX) {
       m_selScaleX->updateStatus();
       bool scaleEnabled = m_selScaleX->isEnabled();
