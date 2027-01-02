@@ -710,7 +710,20 @@ bool LevelCreatePopup::apply() {
   }
 
   if (lType == TZP_XSHLEVEL || lType == OVL_XSHLEVEL) {
-    sl->save(fp);
+    // Written by Claude Opus 5.5; requires maintainer code review.
+    // A failing save (e.g. missing lzocompress helper for Toonz Raster
+    // levels, #7376) used to escape this slot and abort the application.
+    // Keep the level in the scene and report the problem instead.
+    try {
+      sl->save(fp);
+    } catch (const TException &e) {
+      DVGui::warning(tr("The level %1 was created but could not be saved:\n%2")
+                         .arg(toQString(fp))
+                         .arg(QString::fromStdWString(e.getMessage())));
+    } catch (...) {
+      DVGui::warning(tr("The level %1 was created but could not be saved.")
+                         .arg(toQString(fp)));
+    }
     DvDirModel::instance()->refreshFolder(fp.getParentDir());
   }
 
