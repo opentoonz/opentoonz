@@ -497,7 +497,7 @@ void StageBuilder::addCell(PlayerSet &players, ToonzScene *scene, TXsheet *xsh,
         int opacity         = player.m_opacity;
         player.m_bingoOrder = 10;
         if (m_onionSkinMask.getShiftTraceStatus() !=
-            OnionSkinMask::ENABLED_WITHOUT_GHOST_MOVEMENTS) {
+            OnionSkinMask::ShiftTraceStatus::ENABLED_WITHOUT_GHOST_MOVEMENTS) {
           if (m_shiftTraceGhostId == FIRST_GHOST) {
             if (m_editingShift || m_showShiftOrigin) {
               player.m_opacity = 30;
@@ -791,7 +791,7 @@ void StageBuilder::addSimpleLevelFrame(PlayerSet &players,
     int opacity         = player.m_opacity;
     player.m_bingoOrder = 10;
     if (m_onionSkinMask.getShiftTraceStatus() !=
-        OnionSkinMask::ENABLED_WITHOUT_GHOST_MOVEMENTS) {
+        OnionSkinMask::ShiftTraceStatus::ENABLED_WITHOUT_GHOST_MOVEMENTS) {
       player.m_opacity = 30;
       players.push_back(player);
       player.m_opacity           = opacity;

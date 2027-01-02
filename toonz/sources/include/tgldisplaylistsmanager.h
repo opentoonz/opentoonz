@@ -8,6 +8,9 @@
 
 // tcg includes
 #include "tcg/tcg_observer_notifier.h"
+// tcg includes
+#include "tcg/tcg_list.h"
+
 
 // Qt includes
 #include <QMutex>
@@ -114,25 +117,35 @@ handled by
 */
 
 class DVAPI TGLDisplayListsManager final : public tcg::notifier<> {
+  struct ProxyReference {
+    TGLDisplayListsProxy *m_proxy;
+    int m_refCount;
+  
+    ProxyReference(TGLDisplayListsProxy *proxy) : m_proxy(proxy), m_refCount() {}
+  };
+
+  tcg::list<ProxyReference> m_proxies;
+  std::map<TGlContext, size_t> m_proxyIdsByContext;
+
 public:
   struct Observer : public tcg::observer<TGLDisplayListsManager> {
-    virtual void onDisplayListDestroyed(int dlSpaceId) = 0;
+    virtual void onDisplayListDestroyed(size_t dlSpaceId) = 0;
   };
 
 public:
   static TGLDisplayListsManager *instance();
 
-  int storeProxy(TGLDisplayListsProxy *proxy);  //!< Stores the specified proxy,
+  size_t storeProxy(TGLDisplayListsProxy *proxy);  //!< Stores the specified proxy,
                                                 //! returning its associated
   //! display
   //!< lists id. Context attaches should follow.
-  void attachContext(int dlSpaceId, TGlContext context);  //!< Attaches the
+  void attachContext(size_t dlSpaceId, TGlContext context);  //!< Attaches the
                                                           //! specified context
   //! to a display lists
   //! space
   void releaseContext(TGlContext context);  //!< Releases a context reference to
                                             //! its display lists space
-  int displayListsSpaceId(TGlContext context);  //!< Returns the display lists
+  size_t displayListsSpaceId(TGlContext context);  //!< Returns the display lists
                                                 //! space id of a known context,
   //! or
   //!< -1 if it did not attach to any known space.

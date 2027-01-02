@@ -58,7 +58,7 @@ void OnionSkinMask::clear() {
   m_fos.clear();
   m_mos.clear();
 
-  m_shiftTraceStatus = DISABLED;
+  m_shiftTraceStatus = ShiftTraceStatus::DISABLED;
 
   m_ghostAff[0]    = TAffine();
   m_ghostAff[1]    = TAffine();

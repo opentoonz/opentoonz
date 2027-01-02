@@ -361,7 +361,7 @@ void ShiftTraceTool::onDeactivate() {
   TApplication *app = TTool::getApplication();
   OnionSkinMask osm = app->getCurrentOnionSkin()->getOnionSkinMask();
   if (osm.isEditingShift()) {
-    osm.setShiftTraceStatus(OnionSkinMask::ENABLED);
+    osm.setShiftTraceStatus(OnionSkinMask::ShiftTraceStatus::ENABLED);
     TTool::getApplication()->getCurrentOnionSkin()->setOnionSkinMask(osm);
   }
 }

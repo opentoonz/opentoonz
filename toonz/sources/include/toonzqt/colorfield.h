@@ -68,7 +68,7 @@ class DVAPI StyleSample final : public QWidget {
   bool m_drawEnable;
   TPixel m_chessColor1;
   TPixel m_chessColor2;
-  bool m_cloneStyle;
+  bool m_cloneStyle{};
   bool m_sysChessboard;
   bool m_stretch;
   QColor m_currentColor;

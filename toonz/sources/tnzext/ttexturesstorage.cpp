@@ -191,7 +191,7 @@ void TTexturesStorage::unloadTexture(const std::string &textureId) {
 
 //-----------------------------------------------------------------------------------
 
-void TTexturesStorage::onDisplayListDestroyed(int dlSpaceId) {
+void TTexturesStorage::onDisplayListDestroyed(size_t dlSpaceId) {
   QMutexLocker locker(&l_mutex);
 
   // Remove the textures container associated with dlSpaceId

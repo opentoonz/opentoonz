@@ -33,24 +33,25 @@ class TFrameHandle;
 class ColumnToCurveMapper {
 public:
   virtual TDoubleParam *getCurve(int columnIndex) const = 0;
+  virtual ~ColumnToCurveMapper() = default;
 };
 
 //-----------------------------------------------------------------------------
 
 class FunctionSelection final : public QObject, public TSelection {
   Q_OBJECT
-  QRect m_selectedCells;  // yrange = rowrange of the selected keyframes;
+  QRect m_selectedCells{};  // yrange = rowrange of the selected keyframes;
                           // xrange = columnrange (functionsheet only)
-  QList<QPair<TDoubleParam *, QSet<int>>> m_selectedKeyframes;
+  QList<QPair<TDoubleParam *, QSet<int>>> m_selectedKeyframes{};
   // first = curve, second = set of selected keyframes index
 
-  int m_selectedSegment;  // index of the first keyframe of the segment; -1 if
+  int m_selectedSegment{-1};  // index of the first keyframe of the segment; -1 if
                           // no segment selected
                           // (functionpanel only)
   // assert(m_selectedSegment<0 || m_selectedKeyframes.size()==1)
 
-  TFrameHandle *m_frameHandle;
-  ColumnToCurveMapper *m_columnToCurveMapper;
+  TFrameHandle *m_frameHandle{nullptr};
+  ColumnToCurveMapper *m_columnToCurveMapper{nullptr};
 
   int getCurveIndex(TDoubleParam *curve) const;
   // finds i : m_selectedKeyframes[i].first == curve

@@ -1162,6 +1162,7 @@ class FunctionSheetColumnToCurveMapper final : public ColumnToCurveMapper {
 
 public:
   FunctionSheetColumnToCurveMapper(FunctionSheet *sheet) : m_sheet(sheet) {}
+  virtual ~FunctionSheetColumnToCurveMapper() {}
   TDoubleParam *getCurve(int columnIndex) const override {
     FunctionTreeModel::Channel *channel = m_sheet->getChannel(columnIndex);
     if (channel)

@@ -1,3 +1,4 @@
+#include <limits>
 #if defined(LINUX) || defined(FREEBSD) || defined(HAIKU)
 #define GL_GLEXT_PROTOTYPES
 #endif
@@ -108,8 +109,7 @@ TEnv::IntVar EnvViewerPreviewBehavior("ViewerPreviewBehavior", 0);
 //-------------------------------------------------------------------------------
 namespace {
 
-int l_mainDisplayListsSpaceId =
-    -1;  //!< Display lists space id associated with SceneViewers
+size_t l_mainDisplayListsSpaceId = std::numeric_limits<std::size_t>::max();  //!< Display lists space id associated with SceneViewers
 std::set<TGlContext>
     l_contexts;  //!< Stores every SceneViewer context (see ~SceneViewer)
 
@@ -454,14 +454,14 @@ public:
     return action != 0 && action->isChecked();
   }
   void updateShiftTraceStatus() {
-    OnionSkinMask::ShiftTraceStatus status = OnionSkinMask::DISABLED;
+    OnionSkinMask::ShiftTraceStatus status = OnionSkinMask::ShiftTraceStatus::DISABLED;
     if (isChecked(MI_ShiftTrace)) {
       if (isChecked(MI_EditShift))
-        status = OnionSkinMask::EDITING_GHOST;
+        status = OnionSkinMask::ShiftTraceStatus::EDITING_GHOST;
       else if (isChecked(MI_NoShift))
-        status = OnionSkinMask::ENABLED_WITHOUT_GHOST_MOVEMENTS;
+        status = OnionSkinMask::ShiftTraceStatus::ENABLED_WITHOUT_GHOST_MOVEMENTS;
       else
-        status = OnionSkinMask::ENABLED;
+        status = OnionSkinMask::ShiftTraceStatus::ENABLED;
     }
     OnionSkinMask osm =
         TApp::instance()->getCurrentOnionSkin()->getOnionSkinMask();
@@ -3709,18 +3709,18 @@ void SceneViewer::registerContext() {
   hasOldContext = m_currentContext != nullptr;
 #endif
   if (hasOldContext) {
-    int ret = l_contexts.erase(m_currentContext);
+    auto ret = l_contexts.erase(m_currentContext);
     if (ret)
       TGLDisplayListsManager::instance()->releaseContext(m_currentContext);
   }
 
   // then, register context and the space Id correspondent to it.
-  int displayListId;
+  size_t displayListId;
   if (TApp::instance()->getMainWindow() &&
       TApp::instance()->getMainWindow()->isAncestorOf(this) &&
       QThread::currentThread() == qGuiApp->thread()) {
     // obtain displaySpaceId for main thread
-    if (l_mainDisplayListsSpaceId == -1)
+    if (l_mainDisplayListsSpaceId == std::numeric_limits<std::size_t>::max())
       l_mainDisplayListsSpaceId =
           TGLDisplayListsManager::instance()->storeProxy(new DummyProxy);
 

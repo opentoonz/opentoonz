@@ -228,12 +228,7 @@ private:
 //
 //-----------------------------------------------------------------------------
 
-FunctionSelection::FunctionSelection()
-    : m_selectedCells()
-    , m_selectedKeyframes()
-    , m_selectedSegment(-1)
-    , m_frameHandle(0)
-    , m_columnToCurveMapper(0) {}
+FunctionSelection::FunctionSelection() {}
 
 FunctionSelection::~FunctionSelection() {
   for (int i = 0; i < m_selectedKeyframes.size(); i++)

@@ -301,26 +301,21 @@ bool TFont::hasVertical() const {
 //---------------------------------------------------------
 
 struct TFontManager::Impl {
-  QFontDatabase *m_qfontdb;
-  bool m_loaded;
+  std::unique_ptr<QFontDatabase> m_qfontdb;
+  bool m_loaded{false};
 
-  TFont *m_currentFont;
+  std::unique_ptr<TFont> m_currentFont;
   wstring m_currentFamily;
   wstring m_currentTypeface;
-  int m_size;
+  int m_size{0};
 
   // this option is set by library user when he wants to write vertically.
   // In this implementation, if m_vertical is true and the font
   // has the @-version, the library use it.
-  bool m_vertical;
+  bool m_vertical{false};
 
-  Impl()
-      : m_qfontdb(NULL)
-      , m_loaded(false)
-      , m_currentFont(0)
-      , m_size(0)
-      , m_vertical(false) {}
-  ~Impl() { delete m_qfontdb; }
+  Impl() {}
+  ~Impl() {}
 };
 
 //---------------------------------------------------------
@@ -343,7 +338,7 @@ TFontManager *TFontManager::instance() {
 void TFontManager::loadFontNames() {
   if (m_pimpl->m_loaded) return;
 
-  m_pimpl->m_qfontdb = new QFontDatabase;
+  m_pimpl->m_qfontdb.reset(new QFontDatabase);
 
   if (m_pimpl->m_qfontdb->families().empty()) throw TFontLibraryLoadingError();
 
@@ -369,9 +364,8 @@ void TFontManager::setFamily(const wstring family) {
     m_pimpl->m_currentTypeface = L"";
   }
 #endif
-  delete m_pimpl->m_currentFont;
-  m_pimpl->m_currentFont = new TFont(
-      m_pimpl->m_currentFamily, m_pimpl->m_currentTypeface, m_pimpl->m_size);
+  m_pimpl->m_currentFont.reset(new TFont(
+      m_pimpl->m_currentFamily, m_pimpl->m_currentTypeface, m_pimpl->m_size));
 }
 
 //---------------------------------------------------------
@@ -388,9 +382,8 @@ void TFontManager::setTypeface(const wstring typeface) {
 
   m_pimpl->m_currentTypeface = typeface;
 
-  delete m_pimpl->m_currentFont;
-  m_pimpl->m_currentFont = new TFont(
-      m_pimpl->m_currentFamily, m_pimpl->m_currentTypeface, m_pimpl->m_size);
+  m_pimpl->m_currentFont.reset(new TFont(
+      m_pimpl->m_currentFamily, m_pimpl->m_currentTypeface, m_pimpl->m_size));
 }
 
 //---------------------------------------------------------
@@ -398,9 +391,8 @@ void TFontManager::setTypeface(const wstring typeface) {
 void TFontManager::setSize(int size) {
   if (m_pimpl->m_size == size) return;
   m_pimpl->m_size = size;
-  delete m_pimpl->m_currentFont;
-  m_pimpl->m_currentFont = new TFont(
-      m_pimpl->m_currentFamily, m_pimpl->m_currentTypeface, m_pimpl->m_size);
+  m_pimpl->m_currentFont.reset(new TFont(
+      m_pimpl->m_currentFamily, m_pimpl->m_currentTypeface, m_pimpl->m_size));
 }
 
 //---------------------------------------------------------
@@ -419,7 +411,7 @@ wstring TFontManager::getCurrentTypeface() const {
 
 TFont *TFontManager::getCurrentFont() {
   if (m_pimpl->m_currentFont) {
-    return m_pimpl->m_currentFont;
+    return m_pimpl->m_currentFont.get();
   }
 
   if (!m_pimpl->m_currentFont) {
@@ -429,7 +421,7 @@ TFont *TFontManager::getCurrentFont() {
   assert(!m_pimpl->m_qfontdb->families().empty());
   setFamily(m_pimpl->m_qfontdb->families().first().toStdWString());
 
-  return m_pimpl->m_currentFont;
+  return m_pimpl->m_currentFont.get();
 }
 
 //---------------------------------------------------------
