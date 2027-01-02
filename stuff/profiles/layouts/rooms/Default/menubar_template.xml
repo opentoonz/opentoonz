@@ -183,6 +183,7 @@
         <command>MI_RemoveSceneFrame</command>
         <command>MI_InsertGlobalKeyframe</command>
         <command>MI_RemoveGlobalKeyframe</command>
+        <command>MI_SaveMotionPreset</command>
         <separator/>
         <command>MI_LipSyncPopup</command>
         <separator/>
@@ -331,6 +332,7 @@
         <command>MI_OpenBatchServers</command>
         <command>MI_OpenTMessage</command>
         <command>MI_OpenHistoryPanel</command>
+        <command>MI_OpenMotionPresets</command>
         <command>MI_AudioRecording</command>
         <command>MI_OpenStopMotionPanel</command>
         <command>MI_StartupPopup</command>

@@ -141,6 +141,7 @@
     <command>MI_RemoveSceneFrame</command>
     <command>MI_InsertGlobalKeyframe</command>
     <command>MI_RemoveGlobalKeyframe</command>
+    <command>MI_SaveMotionPreset</command>
   </menu>
   <menu title="Cells">
     <command>MI_Reverse</command>
@@ -219,6 +220,7 @@
     <command>MI_OpenComboViewer</command>
     <command>MI_OpenXshView</command>
     <command>MI_OpenHistoryPanel</command>
+    <command>MI_OpenMotionPresets</command>
     <command>MI_OpenCustomPanels</command>
     <command>MI_OpenAlignmentPanel</command>
     <separator/>

@@ -2554,6 +2554,10 @@ void MainWindow::defineActions() {
   createMenuXsheetAction(MI_InsertGlobalKeyframe,
                          QT_TR_NOOP("Insert Multiple Keys"), "",
                          "insert_multiple_keys");
+  createMenuXsheetAction(MI_SaveMotionPreset,
+                         QT_TR_NOOP("Save Keys as Motion Preset..."), "", "");
+  createMenuWindowsAction(MI_OpenMotionPresets, QT_TR_NOOP("Motion Presets"),
+                          "", "");
   createMenuXsheetAction(MI_RemoveGlobalKeyframe,
                          QT_TR_NOOP("Remove Multiple Keys"), "",
                          "remove_multiple_keys");

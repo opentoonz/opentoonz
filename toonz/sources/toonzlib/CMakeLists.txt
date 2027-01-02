@@ -136,6 +136,7 @@ set(HEADERS
     ../include/toonz/tproject.h
     ../include/toonz/trasterimageutils.h
     ../include/toonz/tstageobject.h
+    ../include/toonz/motionpreset.h
     ../include/toonz/tstageobjectcmd.h
     ../include/toonz/tstageobjectid.h
     ../include/toonz/tstageobjectkeyframe.h
@@ -263,6 +264,7 @@ set(SOURCES
     trasterimageutils.cpp
     trastercentroid.cpp
     tstageobject.cpp
+    motionpreset.cpp
     tstageobjectspline.cpp
     tstageobjecttree.cpp
     ttilesaver.cpp
@@ -396,4 +398,15 @@ elseif(BUILD_ENV_UNIXLIKE)
     endif()
 
     target_link_libraries(toonzlib Qt5::Core Qt5::Gui Qt5::OpenGL Qt5::Script Qt5::Multimedia ${GLUT_LIB} ${GL_LIB} ${GLEW_LIB} ${EXTRA_LIBS} ${MYPAINT_LIB_LDFLAGS})
+endif()
+
+# Optional regression target for the motion presets (motionpreset.h). It also
+# loads the stock presets shipped in stuff/library/motionpresets.
+option(BUILD_MOTIONPRESET_TESTS "Build the motion preset regression test" ${BUILD_TESTS})
+if(BUILD_MOTIONPRESET_TESTS)
+    get_filename_component(MOTIONPRESETS_STOCK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../stuff/library/motionpresets" ABSOLUTE)
+    add_executable(motionpreset_test tests/motionpreset_test.cpp)
+    target_link_libraries(motionpreset_test PRIVATE toonzlib tnzbase tnzcore Qt5::Core)
+    enable_testing()
+    add_test(NAME motionpreset COMMAND motionpreset_test ${MOTIONPRESETS_STOCK_DIR})
 endif()
