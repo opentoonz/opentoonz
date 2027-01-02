@@ -9,6 +9,7 @@
 #include "exportpanel.h"
 #include "scriptconsolepanel.h"
 #include "brushpresetpanel.h"
+#include "motionpresetspane.h"
 #include "toolpropertiespanel.h"
 
 #include "floatingpanelcommand.h"
@@ -1575,6 +1576,24 @@ public:
 OpenFloatingPanel openBrushPresetPanelCommand(MI_OpenBrushPresetPanel,
                                               "BrushPreset",
                                               QObject::tr("Brush Presets"));
+
+//=============================================================================
+// Motion Presets
+//-----------------------------------------------------------------------------
+
+class MotionPresetsPanelFactory final : public TPanelFactory {
+public:
+  MotionPresetsPanelFactory() : TPanelFactory("MotionPresets") {}
+  void initialize(TPanel *panel) override {
+    panel->setWidget(new MotionPresetsPane(panel));
+    panel->setWindowTitle(QObject::tr("Motion Presets"));
+    panel->setIsMaximizable(false);
+  }
+} motionPresetsPanelFactory;
+
+OpenFloatingPanel openMotionPresetsCommand(MI_OpenMotionPresets,
+                                           "MotionPresets",
+                                           QObject::tr("Motion Presets"));
 //-----------------------------------------------------------------------------
 
 //=============================================================================

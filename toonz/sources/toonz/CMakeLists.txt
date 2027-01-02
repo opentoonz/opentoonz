@@ -90,6 +90,7 @@ set(MOC_HEADERS
     sceneviewercontextmenu.h
     scriptconsolepanel.h
     brushpresetpanel.h
+    motionpresetspane.h
     toolpropertiespanel.h
     separatecolorspopup.h
     separatecolorsswatch.h
@@ -307,6 +308,7 @@ set(SOURCES
     scenesettingspopup.cpp
     scriptconsolepanel.cpp
     brushpresetpanel.cpp
+    motionpresetspane.cpp
     toolpropertiespanel.cpp
     shortcutpopup.cpp
     soundtrackexport.cpp
