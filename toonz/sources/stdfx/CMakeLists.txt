@@ -121,6 +121,7 @@ set(SOURCES
     dropshadowfx.cpp
     lightshadingfx.cpp
     embossfx.cpp
+    celedgelinesfx.cpp
     erodilatefx.cpp
     celcolorkeepfx.cpp
     externalpalettefx.cpp
