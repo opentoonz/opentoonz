@@ -9,9 +9,13 @@
   <Blur>
     STD_blurFx 
     STD_inoBlurFx
+    STD_iwa_BokehAdvancedFx
+    STD_iwa_BokehFx
+    STD_iwa_BokehRefFx
+    STD_celDirectionalBlurFx
     STD_directionalBlurFx
     STD_iwa_DirectionalBlurFx
-    STD_celDirectionalBlurFx
+    STD_iwa_FlowBlurFx
     STD_inoLineBlurFx
     STD_localBlurFx
     STD_motionBlurFx
@@ -21,48 +25,44 @@
     STD_inoRadialBlurFx
     STD_rotationalBlurFx
     STD_inoSpinBlurFx
-    STD_iwa_BokehFx
-    STD_iwa_BokehRefFx
-    STD_iwa_BokehAdvancedFx
-    STD_iwa_FlowBlurFx
   </Blur>
   <Distort>
+    STD_iwa_BarrelDistortFx
+    STD_celBoilFx
+    STD_iwa_FloorBumpFx
+    STD_flowDisplaceFx
     STD_freeDistortFx
     STD_iwa_GradientWarpFx
     STD_linearWaveFx
     STD_perlinNoiseFx
-    STD_iwa_PerspectiveDistortFx 
+    STD_iwa_PerspectiveDistortFx
     STD_randomWaveFx
-    STD_celBoilFx
     STD_rippleFx
     STD_warpFx
-    STD_flowDisplaceFx
     STD_inoWarphvFx
-    STD_iwa_BarrelDistortFx
-    STD_iwa_FloorBumpFx
   </Distort>
   <Gradient>
+    STD_iwa_CorridorGradientFx
     STD_diamondGradientFx
-    STD_fourPointsGradientFx 
+    STD_fourPointsGradientFx
     STD_iwa_LinearGradientFx
-    STD_multiLinearGradientFx 
-    STD_multiRadialGradientFx   
+    STD_multiLinearGradientFx
+    STD_multiRadialGradientFx
     STD_radialGradientFx
-    STD_spiralFx 
-    STD_squareGradientFx 
-    STD_iwa_CorridorGradientFx 
-    STD_iwa_SpinGradientFx 
+    STD_iwa_SpinGradientFx
+    STD_spiralFx
+    STD_squareGradientFx
   </Gradient>
   <Image_Adjust>
     STD_iwa_AdjustExposureFx
     STD_adjustLevelsFx 
     STD_brightContFx 
     STD_channelMixerFx
-    STD_colorMatrixFx
-    STD_toneCurveFx 
-    STD_despeckleFx
     STD_inoChannelSelectorFx
+    STD_colorMatrixFx
+    STD_toneCurveFx
     STD_inoDensityFx
+    STD_despeckleFx
     STD_gammaFx
     STD_inohlsAddFx
     STD_inohlsAdjustFx
@@ -75,8 +75,8 @@
     STD_inoLevelrgbaFx
     STD_multiToneFx
     STD_inoNegateFx
-    STD_rgbmCutFx 
-    STD_rgbmFadeFx 
+    STD_rgbmFadeFx
+    STD_rgbmCutFx
     STD_rgbmScaleFx
     STD_sharpenFx 
     STD_iwa_SmootherFx 
@@ -97,54 +97,54 @@
     STD_fadeFx
   </Layer_Blending>
   <Layer_Blending_Ino>
-    STD_inoOverFx
+    STD_inoAddFx
+    STD_inoColorBurnFx
+    STD_inoColorDodgeFx
     STD_inoCrossDissolveFx
     STD_inoDarkenFx
-    STD_inoMultiplyFx
-    STD_inoColorBurnFx
-    STD_inoLinearBurnFx
     STD_inoDarkerColorFx
-    STD_inoAddFx
-    STD_inoLightenFx
-    STD_inoScreenFx
-    STD_inoColorDodgeFx
-    STD_inoLinearDodgeFx
-    STD_inoLighterColorFx
-    STD_inoOverlayFx
-    STD_inoSoftLightFx
-    STD_inoHardLightFx
-    STD_inoVividLightFx
-    STD_inoLinearLightFx
-    STD_inoPinLightFx
-    STD_inoHardMixFx
     STD_inoDivideFx
+    STD_inoHardLightFx
+    STD_inoHardMixFx
+    STD_inoLightenFx
+    STD_inoLighterColorFx
+    STD_inoLinearBurnFx
+    STD_inoLinearDodgeFx
+    STD_inoLinearLightFx
+    STD_inoMultiplyFx
+    STD_inoOverFx
+    STD_inoOverlayFx
+    STD_inoPinLightFx
+    STD_inoScreenFx
+    STD_inoSoftLightFx
     STD_inoSubtractFx
+    STD_inoVividLightFx
   </Layer_Blending_Ino>
   <Light>
     STD_backlitFx
-    STD_bodyHighLightFx
-    STD_toneHighlightFx
-    STD_castShadowFx
-    STD_dropShadowFx
-    STD_lightShadingFx
-    STD_colorRaylitFx
-    STD_inoFogFx
-    STD_glowFx
-    STD_starGlowFx
-    STD_lightSpotFx
-    STD_raylitFx
-    STD_iwa_SpectrumFx
-    STD_iwa_SoapBubbleFx
-    STD_targetSpotFx
-    STD_iwa_GlareFx
     STD_iwa_BloomFx
+    STD_bodyHighLightFx
+    STD_castShadowFx
+    STD_colorRaylitFx
+    STD_dropShadowFx
+    STD_inoFogFx
+    STD_iwa_GlareFx
+    STD_glowFx
+    STD_lightShadingFx
+    STD_lightSpotFx
     STD_iwa_RainbowFx
+    STD_raylitFx
+    STD_iwa_SoapBubbleFx
+    STD_iwa_SpectrumFx
+    STD_starGlowFx
+    STD_targetSpotFx
+    STD_toneHighlightFx
   </Light>
   <Matte>
-    STD_erodeDilateFx
-    STD_celColorKeepFx
-    STD_hsvKeyFx
     STD_celColorExpandFx
+    STD_celColorKeepFx
+    STD_erodeDilateFx
+    STD_hsvKeyFx
     inFx
     outFx
     STD_rgbKeyFx
@@ -152,37 +152,37 @@
   </Matte>
   <Noise>
     STD_dissolveFx 
+    STD_iwa_FractalNoiseFx
     STD_inohlsNoiseFx
     STD_inohsvNoiseFx
-    STD_inoMedianFx
     STD_inoMedianFilterFx
-    STD_noiseFx 
+    STD_inoMedianFx
+    STD_noiseFx
     STD_iwa_PNPerspectiveFx
-    STD_saltpepperNoiseFx 
-    STD_iwa_FractalNoiseFx 
+    STD_saltpepperNoiseFx
   </Noise>
   <Render>
     STD_cloudsFx 
-    STD_inopnCloudsFx
+    STD_iwa_FlowPaintBrushFx
     STD_particlesFx 
+    STD_inopnCloudsFx
+    STD_iwa_TextFx
     STD_iwa_TiledParticlesFx
     STD_iwa_TimeCodeFx
-    STD_iwa_TextFx
-    STD_iwa_FlowPaintBrushFx
   </Render>
   <Stylize>
+    STD_celEdgeLinesFx
     STD_colorEmbossFx
     STD_embossFx
-    STD_celEdgeLinesFx
+    STD_naru_LazyBrushFx
     STD_inoMaxMinFx
     STD_mosaicFx
+    STD_iwa_MotionFlowFx
     STD_inoMotionWindFx
     STD_posterizeFx
     STD_printProcessFx
     STD_solarizeFx
     STD_iwa_TangentFlowFx
-    STD_iwa_MotionFlowFx
-    STD_naru_LazyBrushFx
   </Stylize>
   <Toonz_Level>
     STD_artContourFx
@@ -198,12 +198,12 @@
   SHADER_caustics
   SHADER_fireball
   SHADER_glitter
+  SHADER_HSLBlendGPU
+  SHADER_radialblurGPU
+  SHADER_spinblurGPU
   SHADER_starsky
   SHADER_sunflare
   SHADER_wavy
-  SHADER_radialblurGPU
-  SHADER_spinblurGPU
-  SHADER_HSLBlendGPU
 </Shaders>
   <Utility>
     STD_nothingFx
