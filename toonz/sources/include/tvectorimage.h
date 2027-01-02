@@ -36,9 +36,6 @@ class TColorStyle;
 class TVectorRenderData;
 class TRegionId;
 class TFilledRegionInf;
-namespace TThread {
-class Mutex;
-}
 
 //=============================================================================
 

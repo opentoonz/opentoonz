@@ -149,11 +149,11 @@ void doChannelMixer(TRasterPT<PIXEL> ras, double r_r, double r_g, double r_b,
   ras->unlock();
 }
 
-void doChannelMixer_Float(TRasterFP ras, double r_r, double r_g, double r_b,
-                          double r_m, double g_r, double g_g, double g_b,
-                          double g_m, double b_r, double b_g, double b_b,
-                          double b_m, double m_r, double m_g, double m_b,
-                          double m_m) {
+static void doChannelMixer_Float(TRasterFP ras, double r_r, double r_g,
+                                 double r_b, double r_m, double g_r, double g_g,
+                                 double g_b, double g_m, double b_r, double b_g,
+                                 double b_b, double b_m, double m_r, double m_g,
+                                 double m_b, double m_m) {
   int j;
   ras->lock();
   for (j = 0; j < ras->getLy(); j++) {
