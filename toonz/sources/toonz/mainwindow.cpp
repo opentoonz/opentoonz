@@ -251,7 +251,7 @@ int get_version_code_from(std::string ver) {
 // Room
 //-----------------------------------------------------------------------------
 static void copyQSettings(QSettings &source, QSettings &destination,
-                   bool commit = true) {
+                          bool commit = true) {
   // 1. Get all keys in the current group
   QStringList keys = source.allKeys();
 

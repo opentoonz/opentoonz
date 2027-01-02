@@ -117,7 +117,8 @@ void doBrightnessContrast(TRasterPT<PIXEL> ras, double contrast,
 }
 
 static void my_compute_lut_float(double contrast, double brightness,
-                          std::vector<float> &lut, float &d0, float &d1) {
+                                 std::vector<float> &lut, float &d0,
+                                 float &d1) {
   int i;
   float value, nvalue, power;
 
@@ -166,7 +167,7 @@ static void my_compute_lut_float(double contrast, double brightness,
 }
 
 static void doBrightnessContrastFloat(TRasterFP ras, double contrast,
-                               double brightness) {
+                                      double brightness) {
   int lx = ras->getLx();
   int ly = ras->getLy();
 

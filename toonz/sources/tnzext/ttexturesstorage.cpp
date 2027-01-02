@@ -42,7 +42,7 @@ private:
 namespace {
 
 QRecursiveMutex l_mutex;  // A mutex is needed to synchronize access
-                                    // to the following objects
+                          // to the following objects
 
 std::map<int, TexturesContainer *>
     l_texturesContainers;  // Texture Containers by display lists space id

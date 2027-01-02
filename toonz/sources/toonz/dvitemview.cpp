@@ -1009,8 +1009,8 @@ static QColor commandFocusEdge(const QColor &selectionColor) {
 }
 
 static void drawCommandFocusFrame(QPainter &p, const QRect &selectionRect,
-                           const QColor &selectionColor,
-                           TSelection *selection) {
+                                  const QColor &selectionColor,
+                                  TSelection *selection) {
   if (!selectionRect.isValid() || TSelection::getCurrent() != selection) return;
   const int w = selectionRect.width();
   const int h = selectionRect.height();

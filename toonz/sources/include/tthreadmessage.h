@@ -83,7 +83,7 @@ public:
 
 #else
 
-using Mutex = QRecursiveMutex;
+using Mutex       = QRecursiveMutex;
 using MutexLocker = QMutexLocker;
 
 #endif
