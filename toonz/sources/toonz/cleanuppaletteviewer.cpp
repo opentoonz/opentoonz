@@ -33,11 +33,11 @@ using namespace DVGui;
 namespace {
 
 int search(TPalette *plt, TCleanupStyle *style) {
+  if (!plt || !style) return -1;
   int i, styleCount = plt->getStyleCount();
   for (i = 0; i < styleCount; ++i)
     if (plt->getStyle(i) == style) return i;
 
-  assert(false);
   return -1;
 }
 }  // namespace
@@ -111,17 +111,15 @@ void CleanupPaletteViewer::buildGUI() {
   scrollLayout->setSpacing(10);
   scrollLayout->setContentsMargins(0, 0, 0, 0);
 
-  TPalette *palette = TApp::instance()
-                          ->getPaletteController()
-                          ->getCurrentCleanupPalette()
-                          ->getPalette();
-  assert(palette);
-  bool ret             = true;
-  TPalette::Page *page = palette->getPage(0);
-  int i, stylesCount = palette ? page ? page->getStyleCount() : 0 : 0;
-  for (i = 0; i < stylesCount; ++i) {
-    TCleanupStyle *cs =
-        dynamic_cast<TCleanupStyle *>(palette->getPage(0)->getStyle(i));
+  TPalette *palette    = m_ph->getPalette();
+  TPalette::Page *page = palette ? palette->getPage(0) : nullptr;
+  m_add->setEnabled(page != nullptr);
+  m_remove->setEnabled(page != nullptr);
+
+  bool ret              = true;
+  const int stylesCount = page ? page->getStyleCount() : 0;
+  for (int i = 0; i < stylesCount; ++i) {
+    TCleanupStyle *cs = dynamic_cast<TCleanupStyle *>(page->getStyle(i));
     if (!cs) continue;
 
     cs->enableContrast(true);
@@ -168,7 +166,7 @@ void CleanupPaletteViewer::onColorStyleChanged() {
 //------------------------------------------------------------------------
 
 void CleanupPaletteViewer::onColorStyleSelected(TCleanupStyle *style) {
-  m_ph->setStyleIndex(style ? search(m_ph->getPalette(), style) : -1);
+  m_ph->setStyleIndex(search(m_ph->getPalette(), style));
 }
 
 //---------------------------------------------------------------
@@ -191,9 +189,11 @@ void CleanupPaletteViewer::setMode(bool greyMode) {
 //------------------------------------------------------------------------
 
 void CleanupPaletteViewer::onAddClicked(bool) {
-  TPalette *palette = m_ph->getPalette();
-  assert(palette);
-  palette->getPage(0)->addStyle(new TColorCleanupStyle(TPixel::Red));
+  TPalette *palette    = m_ph->getPalette();
+  TPalette::Page *page = palette ? palette->getPage(0) : nullptr;
+  if (!page) return;
+
+  page->addStyle(new TColorCleanupStyle(TPixel::Red));
   buildGUI();
   update();
 
@@ -206,8 +206,10 @@ void CleanupPaletteViewer::onRemoveClicked(bool) {
   int styleIdx = m_ph->getStyleIndex();
   if (styleIdx < 2) return;
 
-  TPalette *palette = m_ph->getPalette();
-  assert(palette);
+  TPaletteP palette(m_ph->getPalette());
+  if (!palette || !palette->getPage(0) ||
+      palette->getPage(0)->search(styleIdx) < 0)
+    return;
 
   QString question;
   question = QObject::tr(
@@ -216,8 +218,14 @@ void CleanupPaletteViewer::onRemoveClicked(bool) {
       DVGui::MsgBox(question, QObject::tr("Delete"), QObject::tr("Cancel"), 0);
   if (ret == 2 || ret == 0) return;
 
+  // The confirmation dialog can dispatch palette and selection changes.
+  if (m_ph->getPalette() != palette.getPointer() ||
+      m_ph->getStyleIndex() != styleIdx)
+    return;
+
   TPalette::Page *page = palette->getPage(0);
-  int indexInPage      = page->search(m_ph->getStyle());
+  int indexInPage      = page ? page->search(styleIdx) : -1;
+  if (indexInPage < 0) return;
   page->removeStyle(indexInPage);
   m_ph->setStyleIndex(-1);
 
